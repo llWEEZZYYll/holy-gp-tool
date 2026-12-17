@@ -253,12 +253,12 @@ internal static class BlockClouds
 		return Make(src, Path.Combine(ModsDir, name + ".rpf"), flipbook, o);
 	}
 
-	private static RpfFileEntry Entry(RpfFile rpf, string name)
+	internal static RpfFileEntry Entry(RpfFile rpf, string name)
 	{
 		return CloudRpf.Files(rpf).FirstOrDefault((RpfFileEntry e) => e.NameLower == name.ToLowerInvariant()) ?? throw new InvalidDataException("That RPF has no " + name + ", so it isn't the Northern Lights sky pack the clouds are built on.");
 	}
 
-	private static void PutModel(string rpfPath, Mesh m)
+	internal static void PutModel(string rpfPath, Mesh m)
 	{
 		RpfFileEntry rpfFileEntry = Entry(CloudRpf.Scan(rpfPath), "aurora3_bc.ydr");
 		YdrFile ydrFile = new YdrFile(rpfFileEntry);

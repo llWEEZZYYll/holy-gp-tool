@@ -27,6 +27,7 @@ const ufo = {
     laserA: "#3dff74", laserB: "#ff3b3b",
     size: 1, saucer: true, stars: 1, beam: true, beamPower: 0.7, flyby: true, sparkles: false, bright: 1, seed: 7,
     stretch: 1.4, clearMain: true,
+    style: "3d", count: 6, size3d: 160, low: 450, high: 800, layout: 5, spread: 3200,
   }, store.get("ufos.o", {})),
   busy: "",
   root: null,
@@ -261,10 +262,113 @@ function ufoEdgeMask(cw, ch) {
   return m;
 }
 
+/* ---- 3D saucers ------------------------------------------------------------------------------
+ * Clouds\Ufo3D.cs swaps one of the pack's sky models for a real saucer and skins it from the
+ * pack's main picture. Each of the 64 pictures holds the same atlas, a step further on: the top
+ * view (upper hull, dome and the rim, where the rim lights are) centred at (124, 128), the
+ * underside centred at (372, 128), both 116 px in radius, and the beam as a strip at x = 496 from
+ * y = 14 (where it leaves the saucer) to y = 242 (its end). Keep these in step with Ufo3D.cs. The
+ * sheet shader isn't lit, so the light and shade are painted in. */
+const U3 = { topX: 124, topY: 128, botX: 372, botY: 128, R: 116, beamX: 496, beamTop: 14, beamBottom: 242 };
+
+function u3Disc(x, cx, cy, r, stops) {
+  const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+  for (const [k, c] of stops) g.addColorStop(k, c);
+  x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.fill();
+}
+
+function u3Spokes(x, cx, cy, r0, r1, n, colour, width) {
+  x.strokeStyle = colour; x.lineWidth = width;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * TAU;
+    x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
+  }
+}
+
+function u3Ring(x, cx, cy, r, colour, width) {
+  x.strokeStyle = colour; x.lineWidth = width; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.stroke();
+}
+
+/** Lights round a circle, chasing: `speed` times round per loop. */
+function u3Lights(x, cx, cy, r, n, size, t, speed, colourA, colourB, bright) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU, lx = cx + Math.cos(a) * r, ly = cy + Math.sin(a) * r;
+    const on = 0.45 + 0.55 * Math.pow(Math.max(0, Math.cos(frac(i / n - t * speed) * TAU)), 6);
+    const col = i % 2 ? colourA : colourB;
+    ufoGlow(x, lx, ly, size * (0.8 + 0.6 * on), col, on * bright);
+    x.fillStyle = `rgba(255,255,255,${0.35 + 0.65 * on})`;
+    x.beginPath(); x.arc(lx, ly, size * 0.32, 0, TAU); x.fill();
+  }
+}
+
+/** One picture of the saucer's atlas at (ox, oy). */
+function u3Frame(x, ox, oy, f, o) {
+  const t = f / UFO_FRAMES, R = U3.R, b = o.bright;
+  x.save(); x.translate(ox, oy);
+  x.beginPath(); x.rect(0, 0, 512, 256); x.clip();
+
+  // Top view: upper hull, lit from above, then the dome, then the rim with its lights.
+  const tx = U3.topX, ty = U3.topY;
+  u3Disc(x, tx, ty, R + 4, [[0, ufoShade(o.hull, 0.65)], [0.32, ufoShade(o.hull, 0.45)], [0.7, o.hull], [0.93, ufoShade(o.hull, -0.25)], [1, ufoShade(o.hull, -0.45)]]);
+  u3Ring(x, tx, ty, R * 0.55, ufoRgba("#1d2630", 0.28), 1.4);
+  u3Ring(x, tx, ty, R * 0.8, ufoRgba("#1d2630", 0.28), 1.4);
+  u3Ring(x, tx, ty, R * 0.56, ufoRgba("#ffffff", 0.35), 0.8);
+  u3Spokes(x, tx, ty, R * 0.32, R * 0.93, 24, ufoRgba("#1d2630", 0.22), 1);
+  // Dome glass, lit from one side, glowing from inside.
+  u3Disc(x, tx, ty, R * 0.31, [[0, ufoShade(o.core, 0.75)], [0.55, o.core], [0.85, ufoShade(o.core, -0.35)], [1, ufoShade(o.core, -0.6)]]);
+  const inner = 0.55 + 0.25 * Math.sin(t * TAU * 4);
+  ufoGlow(x, tx, ty, R * 0.2, ufoShade(o.core, 0.4), inner * 0.5 * b);
+  x.fillStyle = "rgba(255,255,255,0.75)";
+  x.beginPath(); x.ellipse(tx - R * 0.1, ty - R * 0.1, R * 0.08, R * 0.04, -0.7, 0, TAU); x.fill();
+  // Rim: a dark band with the chasing lights on it.
+  u3Ring(x, tx, ty, R * 0.985, ufoShade(o.hull, -0.55), R * 0.06);
+  u3Lights(x, tx, ty, R * 0.985, 18, R * 0.1, t, 4, o.lights, ufoShade(o.lights, 0.7), b);
+
+  // Underside: darker, panels, a ring of blinking lights and the glowing core.
+  const bx = U3.botX, by = U3.botY;
+  u3Disc(x, bx, by, R + 4, [[0, ufoShade(o.hull, -0.8)], [0.38, ufoShade(o.hull, -0.72)], [0.75, ufoShade(o.hull, -0.55)], [1, ufoShade(o.hull, -0.35)]]);
+  u3Ring(x, bx, by, R * 0.8, ufoRgba("#ffffff", 0.22), 1.2);
+  u3Ring(x, bx, by, R * 0.5, ufoRgba("#ffffff", 0.22), 1.2);
+  u3Spokes(x, bx, by, R * 0.37, R * 0.96, 24, ufoRgba("#0c1118", 0.35), 1.2);
+  u3Lights(x, bx, by, R * 0.95, 18, R * 0.09, t, 4, o.lights, ufoShade(o.lights, 0.7), b);
+  u3Lights(x, bx, by, R * 0.65, 12, R * 0.08, t, -2, o.core, o.lights, b);
+  const pulse = 0.7 + 0.3 * Math.sin(t * TAU * 8);
+  u3Disc(x, bx, by, R * 0.36, [[0, "#ffffff"], [0.3, ufoShade(o.core, 0.5)], [0.75, o.core], [1, ufoShade(o.core, -0.55)]]);
+  ufoGlow(x, bx, by, R * 0.34, o.core, pulse * b);
+  u3Ring(x, bx, by, R * 0.27, ufoRgba(ufoShade(o.core, 0.7), pulse), 2.5);
+
+  // Beam strip: bright where it leaves the saucer, fading to nothing, with rings running down it.
+  if (o.beam) {
+    const top = U3.beamTop, bot = U3.beamBottom, len = bot - top;
+    for (let y = top - 4; y <= bot + 4; y++) {
+      const v = Math.min(1, Math.max(0, (y - top) / len));
+      let a = (1 - v) * (1 - v) * 0.6 + 0.04 * (1 - v);
+      for (let k = 0; k < 3; k++) {
+        const c = frac(k / 3 + t * 2);                 // each ring goes down the beam twice a loop
+        a += 0.35 * (1 - v) * Math.exp(-Math.pow((v - c) / 0.035, 2));
+      }
+      a *= o.beamPower * (0.85 + 0.15 * Math.sin(t * TAU * 4)) * b;
+      x.fillStyle = ufoRgba(o.beamColour, a);
+      x.fillRect(U3.beamX - 10, y, 20, 1);
+    }
+  }
+  x.restore();
+}
+
+/** The saucer's atlas as the pack's 64-picture sheet. */
+function u3Sheet() {
+  const cv = document.createElement("canvas");
+  cv.width = UFO_W; cv.height = UFO_H;
+  const x = cv.getContext("2d");
+  for (let f = 0; f < UFO_FRAMES; f++) u3Frame(x, (f % UFO_GRID) * 512, Math.floor(f / UFO_GRID) * 256, f, ufo.o);
+  return cv;
+}
+
 /** The whole flipbook, at the pack's size: 64 pictures, left to right, row by row. Each is drawn
  *  `stretch` times taller than it will be stored, then squashed into its place, so the game's
  *  stretch puts it back the right shape. */
 function ufoSheet() {
+  if (ufo.o.style === "3d") return (ufo.sheet = u3Sheet());
   const cv = document.createElement("canvas");
   cv.width = UFO_W; cv.height = UFO_H;
   const x = cv.getContext("2d");
@@ -300,7 +404,12 @@ function ufoDraw(now) {
   if (now - ufo.last > 1000 / UFO_FPS) { ufo.frame = (ufo.frame + 1) % UFO_FRAMES; ufo.last = now; }
   if (ufo.sheet) {
     const cw = UFO_W / UFO_GRID, ch = UFO_H / UFO_GRID, f = ufo.frame;
-    x.drawImage(ufo.sheet, (f % UFO_GRID) * cw, Math.floor(f / UFO_GRID) * ch, cw, ch, 0, 0, w, hgt);
+    if (ufo.o.style === "3d") {
+      const sw = w, sh = w / 2;                       // the skin as it is: top, underside, beam
+      x.drawImage(ufo.sheet, (f % UFO_GRID) * cw, Math.floor(f / UFO_GRID) * ch, cw, ch, 0, (hgt - sh) / 2, sw, sh);
+    } else {
+      x.drawImage(ufo.sheet, (f % UFO_GRID) * cw, Math.floor(f / UFO_GRID) * ch, cw, ch, 0, 0, w, hgt);
+    }
   }
   ufo.raf = requestAnimationFrame(ufoDraw);
 }
@@ -327,7 +436,20 @@ function ufoMainImage() {
   return cv.toDataURL("image/png");
 }
 
+function ufoBlank() {
+  const cv = document.createElement("canvas");
+  cv.width = UFO_W; cv.height = UFO_H;
+  return cv.toDataURL("image/png");
+}
+
+/** What Ufo3D.cs needs besides the pictures. */
+function u3Args() {
+  const o = ufo.o;
+  return { count: o.count, size: o.size3d, low: o.low, high: o.high, seed: o.layout, spread: o.spread, beam: o.beam };
+}
+
 function ufoDone(res, verb) {
+  if (res.ufos != null) { toast(`${verb} ${fileName(res.rpf)}: ${res.ufos} 3D UFO${res.ufos === 1 ? "" : "s"} over Los Santos.`); return; }
   const parts = [`${res.ufoSheets} UFO sheet${res.ufoSheets === 1 ? "" : "s"}`];
   if (res.cleared) parts.push(`${res.cleared} long-curtain sheet${res.cleared === 1 ? "" : "s"} emptied`);
   toast(`${verb} ${fileName(res.rpf)} (${parts.join(", ")}).` + (res.endsOnly ? "" : " This pack has no curtain-end pictures, so the UFOs are on every sheet."));
@@ -338,7 +460,9 @@ async function ufoInstall() {
   if (!(await confirmHost(`Close FiveM first.\n\nThis puts ${ufo.name}.rpf in FiveM's mods folder: your Northern Lights pack with its pictures swapped for UFOs. ` +
     `If the original Northern Lights RPF (or a shooting-star, fireworks or other one made from it) is in mods too, take it out so they don't sit on top of each other.`))) return;
   ufo.busy = "Building…"; ufoRender();
-  const res = await request({ op: "ufos.install", src: ufo.src, name: ufo.name, image: ufoImage(), main: ufoMainImage() });
+  const res = ufo.o.style === "3d"
+    ? await request({ op: "ufo3d.install", src: ufo.src, name: ufo.name, image: ufoImage(), blank: ufoBlank(), ...u3Args() })
+    : await request({ op: "ufos.install", src: ufo.src, name: ufo.name, image: ufoImage(), main: ufoMainImage() });
   ufo.busy = ""; ufoRender();
   if (res) ufoDone(res, "Installed");
 }
@@ -348,7 +472,9 @@ async function ufoSave() {
   const pick = await request({ op: "host.saveDialog", filter: "rpf", path: ufo.name + ".rpf" });
   if (!pick || pick.cancelled) return;
   ufo.busy = "Building…"; ufoRender();
-  const res = await request({ op: "ufos.make", src: ufo.src, dest: pick.path, image: ufoImage(), main: ufoMainImage() });
+  const res = ufo.o.style === "3d"
+    ? await request({ op: "ufo3d.make", src: ufo.src, dest: pick.path, image: ufoImage(), blank: ufoBlank(), ...u3Args() })
+    : await request({ op: "ufos.make", src: ufo.src, dest: pick.path, image: ufoImage(), main: ufoMainImage() });
   ufo.busy = ""; ufoRender();
   if (res) { ufoDone(res, "Saved"); Host.raw({ op: "host.showFile", path: res.rpf }); }
 }
@@ -367,11 +493,28 @@ function ufoRender() {
     h("input", { type: "color", value: ufo.o[key], oninput: (ev) => { ufo.o[key] = ev.target.value; redraw(); } }));
   const tick = (label, key) => h("label.check", {},
     h("input", { type: "checkbox", checked: ufo.o[key], onchange: (ev) => { ufo.o[key] = ev.target.checked; redraw(); } }), label);
-  const c = ufo.check;
+  const c = ufo.check, is3d = ufo.o.style === "3d";
+  const style = h("div.pkrow", {}, h("div.pklabel", {}, h("b", { text: "Style" }),
+      h("small.wrap", { text: is3d ? "Real 3D saucers hovering over Los Santos, solid and sharp from any angle." : "Pictures painted on the pack's sky sheets, far off at the edge of the map." })),
+    h("div.pkbtns", {},
+      h(is3d ? "button.btn.pink" : "button.btn", { text: "3D models", onclick: () => { ufo.o.style = "3d"; store.set("ufos.o", ufo.o); ufoRender(); } }),
+      h(is3d ? "button.btn" : "button.btn.pink", { text: "Flat sky sheets", onclick: () => { ufo.o.style = "flat"; store.set("ufos.o", ufo.o); ufoRender(); } })));
+  const controls3d = () => h("div.cbctl", { style: { marginTop: "10px" } },
+    colour("Hull", "hull"), colour("Lights", "lights"), colour("Dome & core", "core"), colour("Beam", "beamColour"),
+    slider("How many", "count", 1, 12, 1, (v) => String(v), "How many saucers hover over the map"),
+    slider("Size", "size3d", 80, 300, 10, (v) => v + " m", "How wide each saucer is"),
+    slider("Lowest", "low", 250, 1200, 25, (v) => v + " m", "The lowest a saucer hovers"),
+    slider("Highest", "high", 300, 1500, 25, (v) => v + " m", "The highest a saucer hovers"),
+    slider("Spread", "spread", 1500, 6000, 100, (v) => (v / 1000).toFixed(1) + " km", "How far from the city centre they can be"),
+    slider("Layout", "layout", 1, 50, 1, (v) => "#" + v, "A different set of spots"),
+    slider("Beam strength", "beamPower", 0.2, 1, 0.05, (v) => Math.round(v * 100) + "%"),
+    slider("Brightness", "bright", 0.4, 1, 0.05, (v) => Math.round(v * 100) + "%"),
+    tick("Tractor beam", "beam"));
   root.replaceChildren(h("div.pk", {},
     h("div.pkhead", {},
       h("h2", { text: "UFOs" }),
-      h("p", { text: "A saucer hovering in the night sky with chasing lights and a tractor beam, and a smaller one flying past firing lasers. Like the shooting stars, they ride on a Northern Lights sky pack: the UFOs go on its few curtain-end sheets round the edge of the map, so there are a handful in the sky rather than a wall of them. Its models and the way it sits in the sky stay exactly as they are." })),
+      h("p", { text: "Saucers in the night sky with chasing lights, a glowing core and a tractor beam. Like the shooting stars, they ride on a Northern Lights sky pack you have. 3D models swaps one of its sky models for a real saucer and hovers a few over Los Santos; flat sky sheets paints them on the pack's far-off curtain ends instead." }),
+      style),
     h("div.pkcard", {},
       h("div.pkrow", {},
         h("div.pklabel", {}, h("b", { text: "1. Your Northern Lights RPF" }),
@@ -385,9 +528,9 @@ function ufoRender() {
           h("button.btn", { text: "Pick an RPF…", onclick: ufoPick })))),
     h("div.pkcard", {},
       h("div", { style: { display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: "14px" } },
-        h("div", {}, h("small.optnote", { text: "Playing, the shape one sheet shows it in the game" }), h("canvas#ufoPlay", { width: 1024, height: 716, style: { width: "100%", borderRadius: "8px", display: "block" } })),
+        h("div", {}, h("small.optnote", { text: is3d ? "The saucer's skin, playing: top, underside and beam" : "Playing, the shape one sheet shows it in the game" }), h("canvas#ufoPlay", { width: 1024, height: is3d ? 512 : 716, style: { width: "100%", borderRadius: "8px", display: "block" } })),
         h("div", {}, h("small.optnote", { text: "The whole flipbook: 64 pictures" }), h("canvas#ufoSheetView", { width: 1024, height: 512, style: { width: "100%", borderRadius: "8px", display: "block", background: "#05070f" } }))),
-      h("div.cbctl", { style: { marginTop: "10px" } },
+      is3d ? controls3d() : h("div.cbctl", { style: { marginTop: "10px" } },
         colour("Hull", "hull"), colour("Rim lights", "lights"), colour("Dome & core", "core"), colour("Beam", "beamColour"),
         colour("Laser 1", "laserA"), colour("Laser 2", "laserB"),
         slider("Size", "size", 0.6, 1.4, 0.05, (v) => Math.round(v * 100) + "%", "How big the saucers are"),
@@ -397,7 +540,7 @@ function ufoRender() {
         slider("Star layout", "seed", 1, 50, 1, (v) => "#" + v, "A different spread of stars and beam specks"),
         tick("Hide the pack's long curtains (recommended: they'd make a wall of stretched UFOs)", "clearMain"),
         tick("Hovering saucer", "saucer"), tick("Tractor beam", "beam"), tick("A second saucer flying past with lasers", "flyby"), tick("Twinkling stars", "sparkles")),
-      h("small.optnote", { text: "The UFOs go on the few sheets at the ends of the pack's curtains, round the edge of the map, low over the horizon. Look out towards the sea or past the hills at night." })),
+      h("small.optnote", { text: is3d ? "Everything else from the Northern Lights pack is hidden. The saucers show at night: look up over the city, the port or Vinewood Hills." : "The UFOs go on the few sheets at the ends of the pack's curtains, round the edge of the map, low over the horizon. Look out towards the sea or past the hills at night." })),
     h("div.pkcard", {},
       h("label.npfield", {}, h("span", { text: "Name of the RPF" }),
         h("input.field", { value: ufo.name, maxlength: "40", spellcheck: "false", oninput: (ev) => { ufo.name = ev.target.value.replace(/[^A-Za-z0-9_-]+/g, "_"); store.set("ufos.name", ufo.name); } })),
