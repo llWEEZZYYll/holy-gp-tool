@@ -211,6 +211,45 @@ internal static class PurpleSky
 		return new { removed, copiedGameList = copied, hasList = File.Exists(list), otherLists = weathers, effects, pictures, added, note };
 	}
 
+	/// <summary>
+	/// One-click "no snow" for FiveM itself (FiveM.app), no pack needed: takes the snow out of every
+	/// weather list in FiveM.app (adding the game's first if there is none and GTA V is found), makes every
+	/// snowflake picture in FiveM.app\mods invisible, and if there is none adds an invisible one.
+	/// Nothing is deleted; every file changed is backed up first.
+	/// </summary>
+	public record FiveMResult(string App, int Weathers, bool CopiedGameList, List<string> Effects, List<string> Pictures, string? Added, string? Note);
+
+	public static FiveMResult NoSnowFiveM(string? gta)
+	{
+		string app = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FiveM", "FiveM.app");
+		if (!Directory.Exists(app)) throw new DirectoryNotFoundException("Couldn't find FiveM on this PC (" + app + ").");
+		gta ??= GameDefaults.FindGta();
+		if (gta != null && !GameDefaults.IsGta(gta)) gta = null;
+		string d = Path.Combine(app, "citizen", "common", "data");
+		string list = Path.Combine(d, "levels", "gta5", "weather.xml");
+		bool copied = false;
+		if (!File.Exists(list) && gta != null && GameDefaults.LevelFiles(gta).TryGetValue("weather.xml", out byte[]? game))
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(list)!);
+			File.WriteAllBytes(list, game);
+			copied = true;
+		}
+		int weathers = File.Exists(list) ? Snow.ZeroWeatherList(list) : 0;
+		List<string> effects = HideFlakes(Path.Combine(d, "levels", "gta5", "weather"));
+		List<string> pictures = SnowFlakes.HideAll(Path.Combine(app, "mods"));
+		string? added = null, note = null;
+		if (pictures.Count == 0)
+		{
+			if (gta != null)
+			{
+				try { added = SnowFlakes.HideWithGame(app, gta); }
+				catch (Exception ex) { note = "Couldn't add an invisible snowflake: " + ex.Message; }
+			}
+			else note = "GTA V wasn't found, so an invisible snowflake couldn't be added.";
+		}
+		return new FiveMResult(app, weathers, copied, effects, pictures, added, note);
+	}
+
 	private static bool Same(string a, string b) =>
 		string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
