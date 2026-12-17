@@ -557,6 +557,8 @@ internal sealed class Bridge
 			bool night = a["night"]?.GetValue<bool>() ?? false;
 			return await Task.Run(() => DayNight.Make(path, Str(a, "gta"), strength, night));
 		};
+		ops["tc.purpleSky"] = async (JsonObject a) => await Task.Run(() => PurpleSky.ApplyPack(Str(a, "path") ?? throw new ArgumentException("No timecycle given."),
+			new PurpleSky.Options((a["strength"]?.GetValue<double>() ?? 100.0) / 100.0, a["night"]?.GetValue<double>() ?? 1.0, (a["light"]?.GetValue<double>() ?? 65.0) / 100.0, a["whiteSnow"]?.GetValue<bool>() ?? true)));
 		ops["snow.remove"] = async (JsonObject a) => await Task.Run(() => Snow.Remove(Str(a, "path") ?? throw new ArgumentException("No timecycle given.")));
 		ops["snow.info"] = (JsonObject a) => Task.FromResult(Snow.Info(Str(a, "path") ?? throw new ArgumentException("No timecycle given.")));
 		ops["snow.apply"] = async (JsonObject a) =>

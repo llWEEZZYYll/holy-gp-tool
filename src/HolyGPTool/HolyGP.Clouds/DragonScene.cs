@@ -45,7 +45,7 @@ internal static class DragonScene
 		double X = -300.0, double Y = -700.0, double Height = 0.0,
 		double Length = 340.0, double Flight = 900.0, double Tallest = 1100.0,
 		int Pillars = 12, int Seed = 3, double Loop = 10.0, bool Beams = true, bool AllHours = true,
-		double Glow = 1.0, bool Island = false, double Spread = 2200.0, int Floating = 10);
+		double Glow = 1.0, bool Island = false, double Spread = 2200.0, int Floating = 10, bool Dragon = false);
 
 	public record struct Vert(float X, float Y, float Z, float Nx, float Ny, float Nz, float U, float V);
 
@@ -499,7 +499,8 @@ internal static class DragonScene
 			Crystal(solid, glow, c, sz, (float)(rnd.NextDouble() * Math.PI));
 		}
 		var crystals = pillars.Select(p => p.Crystal).Concat(floating.Select(f => f.C)).ToList();
-		for (int k = 0; k < Copies; k++)
+		// The dragon (optional): it moves in steps, one place per flipbook picture.
+		for (int k = 0; o.Dragon && k < Copies; k++)
 		{
 			Dragon(solid, glow, o, k, crystals);
 		}
@@ -545,7 +546,7 @@ internal static class DragonScene
 				[JenkHash.GenHash(SolidModel)] = (min, max),
 				[JenkHash.GenHash(GlowModel)] = (min, max),
 			});
-			if (Math.Abs(o.Loop - 4.9667) > 0.05)
+			if (o.Dragon && Math.Abs(o.Loop - 4.9667) > 0.05)
 			{
 				SkyTypes.SetLoop(text, o.Loop);
 			}
@@ -565,7 +566,7 @@ internal static class DragonScene
 			{
 				ok = true,
 				rpf = dest,
-				dragon = true,
+				dragon = o.Dragon,
 				pillars = Math.Clamp(o.Pillars, 3, 16),
 				triangles = (solid.Index.Count + glow.Index.Count) / 3,
 				allHours = o.AllHours
@@ -743,7 +744,7 @@ internal static class DragonScene
 	{
 		return new Options(D("x", -300.0), D("y", -700.0), D("height", 0.0), D("length", 340.0), D("flight", 900.0), D("tallest", 1100.0),
 			(int)D("pillars", 12.0), (int)D("seed", 3.0), D("loop", 10.0), a["beams"]?.GetValue<bool>() ?? true, a["allHours"]?.GetValue<bool>() ?? true, D("glow", 1.0),
-			a["island"]?.GetValue<bool>() ?? false, D("spread", 2200.0), (int)D("floating", 10.0));
+			a["island"]?.GetValue<bool>() ?? false, D("spread", 2200.0), (int)D("floating", 10.0), a["dragon"]?.GetValue<bool>() ?? false);
 		double D(string k, double d)
 		{
 			return a[k]?.GetValue<double>() ?? d;

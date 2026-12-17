@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace HolyGP.Timecycle;
+
+/// <summary>
+/// The "purple space" look: a deep purple sky day and night, purple-lavender light over everything
+/// (so snow and roads come out lavender), purple fog and lilac clouds. It works on every weather
+/// timecycle in a pack's timecycle folder at once (each file is backed up first), and can also make
+/// the pack's snow white (the flake colour lives in the pack's weather effect files).
+///
+/// Colours are swapped, not set: each colour keeps its strength (its strongest channel) at each time
+/// of day and only its hue changes, so the pack's own day/night brightness stays as it was. The night sky is lifted to
+/// a share of the day sky's brightness (<see cref="Options.Night"/>) so it is purple, not black.
+/// </summary>
+internal static class PurpleSky
+{
+	public record Options(double Strength = 1.0, double Night = 1.0, double Light = 0.65, bool WhiteSnow = true);
+
+	private static readonly double[] Zenith = { 0.30, 0.07, 0.78 };
+	private static readonly double[] Horizon = { 0.62, 0.18, 0.98 };
+	private static readonly double[] Clouds = { 0.72, 0.52, 1.0 };
+	private static readonly double[] Fog = { 0.48, 0.24, 0.88 };
+	private static readonly double[] Light = { 0.80, 0.60, 1.0 };
+	private static readonly double[] Grade = { 1.0, 0.82, 1.22 };
+
+	private static readonly string[] Lights = { "light_dir_col", "light_directional_amb_col", "light_natural_amb_down_col", "light_natural_amb_up_col" };
+
+	private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+	private static bool SkyStem(string stem) =>
+		stem.StartsWith("sky_", StringComparison.OrdinalIgnoreCase) && stem.Contains("col", StringComparison.OrdinalIgnoreCase)
+		&& !stem.Contains("sun", StringComparison.OrdinalIgnoreCase) && !stem.Contains("moon", StringComparison.OrdinalIgnoreCase)
+		&& !stem.Contains("star", StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>Turns one timecycle file purple: every cycle, every region. Returns how many values changed.</summary>
+	public static int Apply(TimecycleDoc d, Options o)
+	{
+		double s = Math.Clamp(o.Strength, 0.0, 1.0), night = Math.Clamp(o.Night, 0.0, 2.0), light = Math.Clamp(o.Light, 0.0, 1.0);
+		int changed = 0;
+		foreach (TimecycleDoc.Cycle cycle in d.Cycles)
+		{
+			changed += d.ApplyPerRegion(cycle.Name, "*", r =>
+			{
+				var changes = new Dictionary<string, double[]>();
+				foreach (TimecycleDoc.Variable v in r.Variables)
+				{
+					if (!v.Name.EndsWith("_r", StringComparison.OrdinalIgnoreCase)) continue;
+					string stem = v.Name[..^2];
+					if (!r.ByName.TryGetValue(stem + "_g", out var vg) || !r.ByName.TryGetValue(stem + "_b", out var vb)) continue;
+					double[] hue;
+					double amount = s;
+					bool floor = false;
+					if (SkyStem(stem))
+					{
+						hue = stem.Contains("cloud", StringComparison.OrdinalIgnoreCase) ? Clouds
+							: stem.Contains("zenith", StringComparison.OrdinalIgnoreCase) ? Zenith : Horizon;
+						floor = !stem.Contains("cloud", StringComparison.OrdinalIgnoreCase);
+					}
+					else if (stem.Contains("fog", StringComparison.OrdinalIgnoreCase) && stem.Contains("col", StringComparison.OrdinalIgnoreCase))
+					{
+						hue = Fog;
+					}
+					else if (Lights.Contains(stem, StringComparer.OrdinalIgnoreCase))
+					{
+						hue = Light;
+						amount = s * light;
+					}
+					else if (stem.Equals("postfx_correct_col", StringComparison.OrdinalIgnoreCase))
+					{
+						// The colour grade: a multiplier, set straight to a lilac tint.
+						var tr = new double[d.Keyframes]; var tg = new double[d.Keyframes]; var tb = new double[d.Keyframes];
+						for (int t = 0; t < d.Keyframes; t++)
+						{
+							double r0 = At(v, t), g0 = At(vg, t), b0 = At(vb, t);
+							tr[t] = r0 + (Grade[0] - r0) * s * light;
+							tg[t] = g0 + (Grade[1] - g0) * s * light;
+							tb[t] = b0 + (Grade[2] - b0) * s * light;
+						}
+						changes[v.Name] = tr; changes[vg.Name] = tg; changes[vb.Name] = tb;
+						continue;
+					}
+					else
+					{
+						continue;
+					}
+					// Each colour keeps its strongest channel, so nothing goes brighter than it was.
+					double hl = hue.Max();
+					double dayMax = Enumerable.Range(0, d.Keyframes).Max(t => Max3(At(v, t), At(vg, t), At(vb, t)));
+					var nr = new double[d.Keyframes]; var ng = new double[d.Keyframes]; var nb = new double[d.Keyframes];
+					for (int t = 0; t < d.Keyframes; t++)
+					{
+						double r0 = At(v, t), g0 = At(vg, t), b0 = At(vb, t);
+						double l = Max3(r0, g0, b0);
+						if (floor) l = Math.Max(l, dayMax * 0.35 * night);
+						double k = l / hl;
+						nr[t] = r0 + (hue[0] * k - r0) * amount;
+						ng[t] = g0 + (hue[1] * k - g0) * amount;
+						nb[t] = b0 + (hue[2] * k - b0) * amount;
+					}
+					changes[v.Name] = nr; changes[vg.Name] = ng; changes[vb.Name] = nb;
+				}
+				// The sky's brightness multipliers: lift the night ones to a share of the day's.
+				if (night > 0)
+				{
+					foreach (TimecycleDoc.Variable v in r.Variables)
+					{
+						if (!v.Name.EndsWith("_inten", StringComparison.OrdinalIgnoreCase) || !SkyStem(v.Name)) continue;
+						double max = v.Values.Max();
+						changes[v.Name] = v.Values.Select(x => Math.Max(x, x + (max * 0.35 * night - x) * s)).ToArray();
+					}
+				}
+				return changes;
+			});
+		}
+		return changed;
+	}
+
+	private static double Max3(double a, double b, double c) => Math.Max(a, Math.Max(b, c));
+
+	private static double At(TimecycleDoc.Variable v, int t) => v.Values[Math.Min(t, v.Values.Length - 1)];
+
+	/// <summary>
+	/// Turns every weather timecycle in the folder of <paramref name="timecycle"/> purple and saves
+	/// them (each backed up first), and makes the pack's snow white if asked.
+	/// </summary>
+	public static object ApplyPack(string timecycle, Options o)
+	{
+		string dir = Path.GetDirectoryName(Path.GetFullPath(timecycle)) ?? throw new ArgumentException("No timecycle given.");
+		var files = new List<object>();
+		int total = 0;
+		foreach (string f in Directory.GetFiles(dir, "*.xml").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+		{
+			string head;
+			using (var sr = new StreamReader(f))
+			{
+				char[] buf = new char[2048];
+				head = new string(buf, 0, sr.Read(buf, 0, buf.Length));
+			}
+			if (!head.Contains("<timecycle_keyframe_data")) continue;
+			TimecycleDoc doc = TimecycleDoc.Load(f);
+			int n = Apply(doc, o);
+			if (n > 0)
+			{
+				Backups.Keep(f);
+				doc.Save();
+			}
+			total += n;
+			files.Add(new { file = Path.GetFileName(f), changed = n });
+		}
+		object? snow = o.WhiteSnow ? WhiteSnow(dir) : null;
+		return new { ok = true, files, changed = total, snow };
+	}
+
+	/// <summary>Sets the pack's snow flakes (and the snow mist) to white, keeping how see-through they are.</summary>
+	public static object WhiteSnow(string timecycleDir)
+	{
+		string data = Path.GetDirectoryName(timecycleDir) ?? "";
+		string weather = Path.Combine(data, "levels", "gta5", "weather");
+		var done = new List<string>();
+		if (Directory.Exists(weather))
+		{
+			foreach (string f in Directory.GetFiles(weather, "snow*render*.xml"))
+			{
+				string xml = File.ReadAllText(f);
+				string made = Regex.Replace(xml, "<colour\\b([^>]*)/>", m =>
+				{
+					string a = m.Groups[1].Value;
+					foreach (string c in new[] { "x", "y", "z" })
+					{
+						a = Regex.Replace(a, "\\b" + c + "=\"[^\"]*\"", c + "=\"1\"");
+					}
+					return "<colour" + a + "/>";
+				});
+				if (made != xml)
+				{
+					Backups.Keep(f);
+					File.WriteAllText(f, made);
+					done.Add(Path.GetFileName(f));
+				}
+			}
+		}
+		return new { files = done, found = Directory.Exists(weather) };
+	}
+}

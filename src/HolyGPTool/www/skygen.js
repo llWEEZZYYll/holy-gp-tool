@@ -28,6 +28,10 @@ const gen = {
   nightSky: 0,                               // "Night sky" slider, stops
   night: store.get("gen.night", 0),         // night camera exposure, stops     // strength of "Natural ground light", %
   daymode: store.get("gen.daymode", "cycle"),   // "cycle", "day" (12:00 look all day) or "night" (midnight all day)
+  purple: store.get("gen.purple", 100),          // Purple space sky: how purple the sky is, %
+  purpleLight: store.get("gen.purpleLight", 65),  // ... how purple the light on the world is, %
+  purpleNight: store.get("gen.purpleNight", 1),   // ... night sky brightness, share of the day sky
+  purpleSnow: store.get("gen.purpleSnow", true),  // ... make the snow white too
   saving: false,                           // the "name this style" row is open
   history: [],     // [{seed, mood, used}] newest first
 };
@@ -537,6 +541,24 @@ async function genNatural() {
     : "The ground light is already natural here.");
 }
 
+/** Purple space sky (PurpleSky.cs): every weather file of the pack gets a purple sky day and
+ *  night, lilac light over everything and purple fog; optionally white snow. Saved straight away
+ *  (each file is backed up first). */
+async function genPurple() {
+  if (!tc.info || !tc.info.path) return;
+  if (!(await confirmHost(`Give the whole pack a purple space sky?\n\nEvery weather file in the folder of ${fileName(tc.info.path)} gets a purple sky day and night, ` +
+    `purple-lilac light over everything and purple fog${gen.purpleSnow ? ", and the snow is made white" : ""}. ` +
+    (tc.info.dirty ? "Your unsaved changes are saved first. " : "") + "The files are saved straight away; each one is backed up first."))) return;
+  if (tc.info.dirty && !(await request({ op: "tc.save", path: tc.info.path }))) return;
+  const res = await request({ op: "tc.purpleSky", path: tc.info.path, strength: gen.purple, light: gen.purpleLight, night: gen.purpleNight, whiteSnow: gen.purpleSnow });
+  if (!res) return;
+  const info = await request({ op: "tc.open", path: tc.info.path });
+  if (info) { tc.info = info; await tcReload(); refreshToolbar(); }
+  const n = res.files.filter((f) => f.changed > 0).length;
+  const snow = res.snow ? (res.snow.files.length ? ` Snow made white (${res.snow.files.join(", ")}).` : " No snow colour found in this pack to change.") : "";
+  toast(`Purple sky on ${n} weather file${n === 1 ? "" : "s"}.${snow} Restart FiveM to see it.`);
+}
+
 /** "0 (dark)", "+1.5 (bright)"... for the Night brightness slider. */
 function nightLabel(v) {
   const n = (v > 0 ? "+" : "") + v;
@@ -647,7 +669,26 @@ function renderSkyGen() {
             oninput: (ev) => { gen.nightSky = +ev.target.value; ev.target.previousSibling.lastChild.textContent = nightSkyLabel(gen.nightSky); } })),
         h("button.btn.wide", { onclick: genNightSky, disabled: !tc.info, title: "Changes how bright the sky, moon, stars and horizon haze are at night. The ground is left alone." },
           icon("\uE706"), "Change the night sky")),
-      h("div.genhint", { text: (tc.region === "*" ? "Writes to every region. " : `Writes to ${tc.region || "this region"}. Pick BOTH above to change every region. `) + "Each one is a single undo step." })));
+      h("div.genhint", { text: (tc.region === "*" ? "Writes to every region. " : `Writes to ${tc.region || "this region"}. Pick BOTH above to change every region. `) + "Each one is a single undo step." })),
+    h("div.sidehead", { text: "Purple space sky" }),
+    h("div.gen", {},
+      h("label.genslider", { title: "How far the sky, fog and clouds turn purple. 100 = fully" },
+        h("span", {}, "Purple sky", h("b", { text: gen.purple + "%" })),
+        h("input", { type: "range", min: "20", max: "100", step: "5", value: gen.purple,
+          oninput: (ev) => { gen.purple = +ev.target.value; store.set("gen.purple", gen.purple); ev.target.previousSibling.lastChild.textContent = gen.purple + "%"; } })),
+      h("label.genslider", { title: "How purple the light on the ground, buildings and snow gets. 0 = left as it is" },
+        h("span", {}, "Purple light", h("b", { text: gen.purpleLight + "%" })),
+        h("input", { type: "range", min: "0", max: "100", step: "5", value: gen.purpleLight,
+          oninput: (ev) => { gen.purpleLight = +ev.target.value; store.set("gen.purpleLight", gen.purpleLight); ev.target.previousSibling.lastChild.textContent = gen.purpleLight + "%"; } })),
+      h("label.genslider", { title: "How bright the purple night sky is, as a share of the day sky. 0 = the pack's own night" },
+        h("span", {}, "Night sky glow", h("b", { text: Math.round(gen.purpleNight * 100) + "%" })),
+        h("input", { type: "range", min: "0", max: "2", step: "0.1", value: gen.purpleNight,
+          oninput: (ev) => { gen.purpleNight = +ev.target.value; store.set("gen.purpleNight", gen.purpleNight); ev.target.previousSibling.lastChild.textContent = Math.round(gen.purpleNight * 100) + "%"; } })),
+      h("label.check", { title: "Sets the colour of the pack's snow flakes (and snow mist) to white" },
+        h("input", { type: "checkbox", checked: gen.purpleSnow, onchange: (ev) => { gen.purpleSnow = ev.target.checked; store.set("gen.purpleSnow", gen.purpleSnow); } }),
+        "Make the snow white"),
+      h("button.btn.wide.pink", { onclick: genPurple, disabled: !tc.info || !tc.info.path, title: "Every weather file in this timecycle's folder, saved straight away (backed up first)" },
+        icon("\uE706"), "Make the whole pack purple")));
 }
 
 function genSaveRow() {
