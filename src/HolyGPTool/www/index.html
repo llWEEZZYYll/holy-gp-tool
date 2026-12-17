@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Holy GP Tool</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="timecycle.css">
+<link rel="stylesheet" href="textures.css">
+<link rel="stylesheet" href="clouds.css">
+<link rel="stylesheet" href="match.css">
+<link rel="stylesheet" href="pack.css">
+
+<body>
+<div id="app">
+  <header id="topbar">
+    <button id="logoBtn" class="logo" title="Home"><img src="logo.png" alt="Holy" draggable="false"></button>
+    <button id="homeBtn" class="tb outline" hidden><span class="i">&#xE72B;</span>Home</button>
+    <div id="toolbar"></div>
+    <span class="grow"></span>
+    <nav id="tabs">
+      <button data-view="timecycle"><span class="i">&#xE706;</span>Timecycle</button>
+      <button data-view="clouds"><span class="i">&#xE753;</span>Cloud XMLs</button>
+      <button data-view="textures"><span class="i">&#xE8B9;</span>Textures</button>
+      <button data-view="pack"><span class="i">&#xE8B7;</span>Export</button>
+    </nav>
+    <div id="account"></div>
+  </header>
+
+  <main id="views">
+    <section id="view-home" class="view"></section>
+    <section id="view-timecycle" class="view" hidden></section>
+    <section id="view-clouds" class="view" hidden></section>
+    <section id="view-textures" class="view" hidden></section>
+    <section id="view-pack" class="view" hidden></section>
+    <section id="view-newpack" class="view" hidden></section>
+    <section id="view-d10" class="view" hidden></section>
+    <section id="view-cloudrpf" class="view" hidden></section>
+    <section id="view-cloudbuild" class="view" hidden></section>
+    <section id="view-meteors" class="view" hidden></section>
+    <section id="view-fireworks" class="view" hidden></section>
+    <section id="view-blockclouds" class="view" hidden></section>
+    <section id="view-aurora" class="view" hidden></section>
+    <section id="view-optimise" class="view" hidden></section>
+  </main>
+
+  <footer id="status">
+    <span id="statusDot"></span><span id="statusText">Ready</span>
+    <span class="grow"></span>
+    <span id="statusRight"></span>
+  </footer>
+</div>
+
+<!-- Shown over everything until Discord says this account has a licence. -->
+<div id="gate" hidden>
+  <div class="gatecard">
+    <img src="logo.png" alt="Holy" draggable="false">
+    <div id="gateBody"></div>
+  </div>
+</div>
+
+<!-- Update available: a card bottom right, or covering the app when required. -->
+<div id="update" hidden></div>
+
+<div id="toast"></div>
+<script src="app.js"></script>
+<script src="timecycle.js"></script>
+<script src="styles-builtin.js"></script>
+<script src="skygen.js"></script>
+<script src="skyphoto.js"></script>
+<script src="snow.js"></script>
+<script src="rain.js"></script>
+<script src="lightning.js"></script>
+<script src="match.js"></script>
+<script src="textures.js"></script>
+<script src="clouds.js"></script>
+<script src="pack.js"></script>
+<script src="newpack.js"></script>
+<script src="d10.js"></script>
+<script src="cloudrpf.js"></script>
+<script src="cloudcheck.js"></script>
+<script src="skyvariants.js"></script>
+<script src="cloudbuild.js"></script>
+<script src="photocloud.js"></script>
+<script src="optimise.js"></script>
+<script src="live.js"></script>
+<script src="meteors.js"></script>
+<script src="fireworks.js"></script>
+<script src="blockclouds.js"></script>
+<script src="aurora.js"></script>

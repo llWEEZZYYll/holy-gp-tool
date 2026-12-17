@@ -1,0 +1,27 @@
+/* Make other weathers match */
+
+.btn.matchbtn { height: 34px; color: var(--pink-hi); }
+.modalwrap { position: fixed; inset: 0; z-index: 45; background: #080508cc; backdrop-filter: blur(4px); display: grid; place-items: center; padding: 20px; }
+.modal { width: 640px; max-width: 100%; max-height: calc(100vh - 40px); overflow: auto; background: var(--panel-2); border: 1px solid var(--line-hi); border-radius: 18px; padding: 20px; display: grid; gap: 16px; box-shadow: 0 24px 60px #000c, 0 0 40px #ff5fae1a; }
+.mhead { display: flex; gap: 14px; align-items: center; }
+.mhead > .i { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--pink-soft); color: var(--pink); font-size: 18px; flex: none; }
+.mhead h2 { margin: 0; font: 800 18px var(--display); color: var(--pink-hi); }
+.mhead small { color: var(--dim); }
+.msec { display: grid; gap: 8px; }
+.mlabel { display: flex; align-items: center; gap: 10px; font: 700 10.5px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.mlabel .linkbtn { margin-left: auto; letter-spacing: 0; text-transform: none; font-size: 12px; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.picks.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); max-height: 260px; overflow: auto; }
+.pick { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); cursor: pointer; color: var(--muted); }
+.pick input { accent-color: var(--pink); margin: 0; }
+.pick span { display: grid; min-width: 0; line-height: 1.25; }
+.pick b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick small { color: var(--dim); font: 10.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick.on { border-color: var(--pink); color: var(--text); background: var(--pink-soft); }
+.mnote { display: flex; gap: 10px; color: var(--muted); font-size: 12px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.mnote .i { color: var(--pink); margin-top: 2px; flex: none; }
+.mfoot { display: flex; justify-content: flex-end; gap: 8px; }
+.results { display: grid; gap: 4px; max-height: 300px; overflow: auto; }
+.res { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+.res span { color: var(--dim); }
+.res.bad span { color: var(--bad); }
