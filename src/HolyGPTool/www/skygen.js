@@ -31,7 +31,7 @@ const gen = {
   purple: store.get("gen.purple", 100),          // Purple space sky: how purple the sky is, %
   purpleLight: store.get("gen.purpleLight", 65),  // ... how purple the light on the world is, %
   purpleNight: store.get("gen.purpleNight", 1),   // ... night sky brightness, share of the day sky
-  purpleSnow: store.get("gen.purpleSnow", true),  // ... make the snow white too
+  noSnow: store.get("gen.noSnow", true),          // ... and take all the snow out
   saving: false,                           // the "name this style" row is open
   history: [],     // [{seed, mood, used}] newest first
 };
@@ -547,16 +547,30 @@ async function genNatural() {
 async function genPurple() {
   if (!tc.info || !tc.info.path) return;
   if (!(await confirmHost(`Give the whole pack a purple space sky?\n\nEvery weather file in the folder of ${fileName(tc.info.path)} gets a purple sky day and night, ` +
-    `purple-lilac light over everything and purple fog${gen.purpleSnow ? ", and the snow is made white" : ""}. ` +
+    `purple-lilac light over everything and purple fog${gen.noSnow ? ", and all the snow is taken out" : ""}. ` +
     (tc.info.dirty ? "Your unsaved changes are saved first. " : "") + "The files are saved straight away; each one is backed up first."))) return;
   if (tc.info.dirty && !(await request({ op: "tc.save", path: tc.info.path }))) return;
-  const res = await request({ op: "tc.purpleSky", path: tc.info.path, strength: gen.purple, light: gen.purpleLight, night: gen.purpleNight, whiteSnow: gen.purpleSnow });
+  const res = await request({ op: "tc.purpleSky", path: tc.info.path, strength: gen.purple, light: gen.purpleLight, night: gen.purpleNight, noSnow: gen.noSnow, gta: store.get("newpack.gta", "") || undefined });
   if (!res) return;
   const info = await request({ op: "tc.open", path: tc.info.path });
   if (info) { tc.info = info; await tcReload(); refreshToolbar(); }
   const n = res.files.filter((f) => f.changed > 0).length;
-  const snow = res.snow ? (res.snow.files.length ? ` Snow made white (${res.snow.files.join(", ")}).` : " No snow colour found in this pack to change.") : "";
+  const snow = res.snow ? " " + noSnowText(res.snow) : "";
   toast(`Purple sky on ${n} weather file${n === 1 ? "" : "s"}.${snow} Restart FiveM to see it.`);
+}
+
+function noSnowText(s) {
+  if (!s.hasList) return "Couldn't take the snow out: the pack has no weather list and GTA V wasn't found to copy the game's.";
+  return `Snow taken out${s.removed && s.removed.weathers ? ` of ${s.removed.weathers} weather${s.removed.weathers === 1 ? "" : "s"}` : ""}` +
+    (s.copiedGameList ? " (the game's weather list was added to the pack for it)" : "") + ".";
+}
+
+/** Takes all the snow out of the pack (PurpleSky.NoSnow): saved straight away. */
+async function genNoSnow() {
+  if (!tc.info || !tc.info.path) return;
+  if (!(await confirmHost("Take all the snow out of this pack?\n\nEvery snowy weather (XMAS too) gets no falling snow, no snow mist and no snow on the ground, and any snow flake picture in the pack is removed. The files are saved straight away; each one is backed up first."))) return;
+  const res = await request({ op: "tc.noSnow", path: tc.info.path, gta: store.get("newpack.gta", "") || undefined });
+  if (res) toast(noSnowText(res.snow) + " Restart FiveM to see it.", !res.snow.hasList);
 }
 
 /** "0 (dark)", "+1.5 (bright)"... for the Night brightness slider. */
@@ -684,11 +698,13 @@ function renderSkyGen() {
         h("span", {}, "Night sky glow", h("b", { text: Math.round(gen.purpleNight * 100) + "%" })),
         h("input", { type: "range", min: "0", max: "2", step: "0.1", value: gen.purpleNight,
           oninput: (ev) => { gen.purpleNight = +ev.target.value; store.set("gen.purpleNight", gen.purpleNight); ev.target.previousSibling.lastChild.textContent = Math.round(gen.purpleNight * 100) + "%"; } })),
-      h("label.check", { title: "Sets the colour of the pack's snow flakes (and snow mist) to white" },
-        h("input", { type: "checkbox", checked: gen.purpleSnow, onchange: (ev) => { gen.purpleSnow = ev.target.checked; store.set("gen.purpleSnow", gen.purpleSnow); } }),
-        "Make the snow white"),
+      h("label.check", { title: "Every snowy weather (XMAS too) gets no falling snow, no snow mist and no snow on the ground" },
+        h("input", { type: "checkbox", checked: gen.noSnow, onchange: (ev) => { gen.noSnow = ev.target.checked; store.set("gen.noSnow", gen.noSnow); } }),
+        "No snow"),
       h("button.btn.wide.pink", { onclick: genPurple, disabled: !tc.info || !tc.info.path, title: "Every weather file in this timecycle's folder, saved straight away (backed up first)" },
-        icon("\uE706"), "Make the whole pack purple")));
+        icon("\uE706"), "Make the whole pack purple"),
+      h("button.btn.wide", { onclick: genNoSnow, disabled: !tc.info || !tc.info.path, title: "Only takes the snow out; the colours are left alone" },
+        "Remove all snow")));
 }
 
 function genSaveRow() {

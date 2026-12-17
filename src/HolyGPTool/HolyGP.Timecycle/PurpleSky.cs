@@ -10,8 +10,8 @@ namespace HolyGP.Timecycle;
 /// <summary>
 /// The "purple space" look: a deep purple sky day and night, purple-lavender light over everything
 /// (so snow and roads come out lavender), purple fog and lilac clouds. It works on every weather
-/// timecycle in a pack's timecycle folder at once (each file is backed up first), and can also make
-/// the pack's snow white (the flake colour lives in the pack's weather effect files).
+/// timecycle in a pack's timecycle folder at once (each file is backed up first), and can also take
+/// all the snow out of the pack (<see cref="NoSnow"/>).
 ///
 /// Colours are swapped, not set: each colour keeps its strength (its strongest channel) at each time
 /// of day and only its hue changes, so the pack's own day/night brightness stays as it was. The night sky is lifted to
@@ -19,7 +19,7 @@ namespace HolyGP.Timecycle;
 /// </summary>
 internal static class PurpleSky
 {
-	public record Options(double Strength = 1.0, double Night = 1.0, double Light = 0.65, bool WhiteSnow = true);
+	public record Options(double Strength = 1.0, double Night = 1.0, double Light = 0.65, bool NoSnow = true, string? Gta = null);
 
 	private static readonly double[] Zenith = { 0.30, 0.07, 0.78 };
 	private static readonly double[] Horizon = { 0.62, 0.18, 0.98 };
@@ -152,12 +152,37 @@ internal static class PurpleSky
 			total += n;
 			files.Add(new { file = Path.GetFileName(f), changed = n });
 		}
-		object? snow = o.WhiteSnow ? WhiteSnow(dir) : null;
+		object? snow = o.NoSnow ? NoSnow(timecycle, o.Gta) : null;
 		return new { ok = true, files, changed = total, snow };
 	}
 
-	/// <summary>Sets the pack's snow flakes (and the snow mist) to white, keeping how see-through they are.</summary>
-	public static object WhiteSnow(string timecycleDir)
+	/// <summary>
+	/// Takes all the snow out of the pack: every snowy weather in the pack's weather list gets no
+	/// falling snow, no snow mist and no snow on the ground (Snow.Remove, which also takes out a
+	/// flake picture the pack has). A pack without its own weather list first gets a copy of the
+	/// game's, so a snowy weather the server picks (like XMAS) has no snow either. Any snow flakes
+	/// left in the pack's effect files are made fully see-through as well.
+	/// </summary>
+	public static object NoSnow(string timecycle, string? gta)
+	{
+		string timecycleDir = Path.GetDirectoryName(Path.GetFullPath(timecycle)) ?? "";
+		string data = Path.GetDirectoryName(timecycleDir) ?? "";
+		string list = Path.Combine(data, "levels", "gta5", "weather.xml");
+		bool copied = false;
+		gta ??= GameDefaults.FindGta();
+		if (!File.Exists(list) && gta != null && GameDefaults.IsGta(gta) && GameDefaults.LevelFiles(gta).TryGetValue("weather.xml", out byte[]? game))
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(list)!);
+			File.WriteAllBytes(list, game);
+			copied = true;
+		}
+		object removed = Snow.Remove(timecycle);
+		object hidden = HideFlakes(timecycleDir);
+		return new { removed, copiedGameList = copied, hasList = File.Exists(list), hidden };
+	}
+
+	/// <summary>Makes the pack's snow flakes (and the snow mist) fully see-through.</summary>
+	private static object HideFlakes(string timecycleDir)
 	{
 		string data = Path.GetDirectoryName(timecycleDir) ?? "";
 		string weather = Path.Combine(data, "levels", "gta5", "weather");
@@ -170,10 +195,7 @@ internal static class PurpleSky
 				string made = Regex.Replace(xml, "<colour\\b([^>]*)/>", m =>
 				{
 					string a = m.Groups[1].Value;
-					foreach (string c in new[] { "x", "y", "z" })
-					{
-						a = Regex.Replace(a, "\\b" + c + "=\"[^\"]*\"", c + "=\"1\"");
-					}
+					a = Regex.Replace(a, "\\bw=\"[^\"]*\"", "w=\"0\"");
 					return "<colour" + a + "/>";
 				});
 				if (made != xml)
