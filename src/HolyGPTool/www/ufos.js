@@ -1,7 +1,14 @@
 "use strict";
 /* UFOs. Like the shooting stars, they ride on a Northern Lights sky pack: that kind of pack plays a
- * 64-picture flipbook (8 × 8 pictures on a 4096 × 2048 sheet) on big sheets high in the sky, and the
- * app swaps that flipbook for this one (Clouds\Meteors.cs does the swap). Each picture holds:
+ * 64-picture flipbook (8 × 8 pictures on a 4096 × 2048 sheet, about 13 pictures a second, row by
+ * row) on big sheets high in the sky. Clouds\Ufos.cs puts this flipbook only on the pack's
+ * curtain-end pictures (aurora_l_end / aurora_r_end): a handful of sheets round the edge of the map
+ * that each show one picture the right way up. The pack's main "aurora" picture is used by dozens of
+ * long curtains that show it on its side, four pictures long - UFOs there make a wall of stretched
+ * saucers - so it is sent empty (or left as the pack's own lights). The end sheets show a picture
+ * about 1993 m wide and 1391 m tall, so a picture (2:1) comes out 1.4 times taller in the game than
+ * it is drawn: each picture is drawn squashed by that much, and faded off at its edges so the
+ * neighbouring pictures don't bleed in. Each picture holds:
  *  - a big saucer hovering and drifting in a small loop, its rim lights chasing round, a glowing
  *    core underneath and a pulsing tractor beam with specks rising up it;
  *  - optionally a smaller saucer flying past and firing laser bolts ahead of it;
@@ -18,7 +25,8 @@ const ufo = {
   o: Object.assign({
     hull: "#dfe6ee", lights: "#ffcf7a", core: "#7fe3ff", beamColour: "#a9dcff",
     laserA: "#3dff74", laserB: "#ff3b3b",
-    size: 1, saucer: true, stars: 1, beam: true, beamPower: 0.7, flyby: true, sparkles: true, bright: 1, seed: 7,
+    size: 1, saucer: true, stars: 1, beam: true, beamPower: 0.7, flyby: true, sparkles: false, bright: 1, seed: 7,
+    stretch: 1.4, clearMain: true,
   }, store.get("ufos.o", {})),
   busy: "",
   root: null,
@@ -27,6 +35,7 @@ const ufo = {
 };
 
 const UFO_W = 4096, UFO_H = 2048, UFO_GRID = 8, UFO_FRAMES = 64;
+const UFO_FPS = 64 / 4.9667;     // the pack steps one picture every 20 of its 1280 animation frames
 const TAU = Math.PI * 2;
 
 const ufoRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -209,7 +218,7 @@ function ufoFrame(x, ox, oy, cw, ch, f, o) {
   }
 
   // The big saucer: a slow figure-of-eight, leaning into the way it drifts.
-  const R = cw * 0.17 * o.size;
+  const R = cw * 0.2 * o.size;
   const cx = ox + cw * (0.5 + 0.07 * Math.sin(t * TAU));
   const cy = oy + ch * (0.36 + 0.035 * Math.sin(t * TAU * 2));
   const tilt = 0.1 * Math.cos(t * TAU) + 0.03 * Math.sin(t * TAU * 3);
@@ -238,18 +247,43 @@ function ufoFrame(x, ox, oy, cw, ch, f, o) {
   x.restore();
 }
 
-/** The whole flipbook, at the pack's size: 64 pictures, left to right, row by row. */
+/** A picture-sized mask: solid in the middle, fading to nothing at the edges. */
+function ufoEdgeMask(cw, ch) {
+  const m = document.createElement("canvas");
+  m.width = cw; m.height = ch;
+  const x = m.getContext("2d"), ex = cw * 0.06, ey = ch * 0.06;
+  const gx = x.createLinearGradient(0, 0, cw, 0);
+  gx.addColorStop(0, "rgba(0,0,0,0)"); gx.addColorStop(ex / cw, "#000"); gx.addColorStop(1 - ex / cw, "#000"); gx.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = gx; x.fillRect(0, 0, cw, ch);
+  const gy = x.createLinearGradient(0, 0, 0, ch);
+  gy.addColorStop(0, "rgba(0,0,0,0)"); gy.addColorStop(ey / ch, "#000"); gy.addColorStop(1 - ey / ch, "#000"); gy.addColorStop(1, "rgba(0,0,0,0)");
+  x.globalCompositeOperation = "destination-in"; x.fillStyle = gy; x.fillRect(0, 0, cw, ch);
+  return m;
+}
+
+/** The whole flipbook, at the pack's size: 64 pictures, left to right, row by row. Each is drawn
+ *  `stretch` times taller than it will be stored, then squashed into its place, so the game's
+ *  stretch puts it back the right shape. */
 function ufoSheet() {
   const cv = document.createElement("canvas");
   cv.width = UFO_W; cv.height = UFO_H;
   const x = cv.getContext("2d");
-  const cw = UFO_W / UFO_GRID, ch = UFO_H / UFO_GRID;
-  for (let f = 0; f < UFO_FRAMES; f++) ufoFrame(x, (f % UFO_GRID) * cw, Math.floor(f / UFO_GRID) * ch, cw, ch, f, ufo.o);
+  const cw = UFO_W / UFO_GRID, ch = UFO_H / UFO_GRID, st = ufo.o.stretch || 1;
+  const pic = document.createElement("canvas"); pic.width = cw; pic.height = ch;
+  const px = pic.getContext("2d"), mask = ufoEdgeMask(cw, ch);
+  for (let f = 0; f < UFO_FRAMES; f++) {
+    px.setTransform(1, 0, 0, 1, 0, 0); px.globalCompositeOperation = "source-over"; px.clearRect(0, 0, cw, ch);
+    px.setTransform(1, 0, 0, 1 / st, 0, 0);
+    ufoFrame(px, 0, 0, cw, ch * st, f, ufo.o);
+    px.setTransform(1, 0, 0, 1, 0, 0);
+    px.globalCompositeOperation = "destination-in"; px.drawImage(mask, 0, 0);
+    x.drawImage(pic, (f % UFO_GRID) * cw, Math.floor(f / UFO_GRID) * ch);
+  }
   ufo.sheet = cv;
   return cv;
 }
 
-/** The preview: the flipbook playing on a night sky, added on top the way the pack does. */
+/** The preview: the flipbook playing on a night sky, stretched back to the shape it has in the game. */
 function ufoDraw(now) {
   const cv = $("ufoPlay");
   if (!cv || !cv.isConnected || current !== "ufos") { ufo.raf = 0; return; }
@@ -263,12 +297,10 @@ function ufoDraw(now) {
     x.fillRect((Math.sin(i * 91.7) * 0.5 + 0.5) * w, (Math.sin(i * 47.3 + 2) * 0.5 + 0.5) * hgt * 0.9, i % 9 ? 1 : 2, i % 9 ? 1 : 2);
   }
   x.globalAlpha = 1;
-  if (now - ufo.last > 1000 / 16) { ufo.frame = (ufo.frame + 1) % UFO_FRAMES; ufo.last = now; }
+  if (now - ufo.last > 1000 / UFO_FPS) { ufo.frame = (ufo.frame + 1) % UFO_FRAMES; ufo.last = now; }
   if (ufo.sheet) {
     const cw = UFO_W / UFO_GRID, ch = UFO_H / UFO_GRID, f = ufo.frame;
-    x.globalCompositeOperation = "lighter";
     x.drawImage(ufo.sheet, (f % UFO_GRID) * cw, Math.floor(f / UFO_GRID) * ch, cw, ch, 0, 0, w, hgt);
-    x.globalCompositeOperation = "source-over";
   }
   ufo.raf = requestAnimationFrame(ufoDraw);
 }
@@ -287,14 +319,28 @@ async function ufoPick() {
 
 function ufoImage() { return (ufo.sheet || ufoSheet()).toDataURL("image/png"); }
 
+/** What the pack's main "aurora" picture becomes: empty, or (null) left as the pack's own. */
+function ufoMainImage() {
+  if (!ufo.o.clearMain) return null;
+  const cv = document.createElement("canvas");
+  cv.width = UFO_W; cv.height = UFO_H;
+  return cv.toDataURL("image/png");
+}
+
+function ufoDone(res, verb) {
+  const parts = [`${res.ufoSheets} UFO sheet${res.ufoSheets === 1 ? "" : "s"}`];
+  if (res.cleared) parts.push(`${res.cleared} long-curtain sheet${res.cleared === 1 ? "" : "s"} emptied`);
+  toast(`${verb} ${fileName(res.rpf)} (${parts.join(", ")}).` + (res.endsOnly ? "" : " This pack has no curtain-end pictures, so the UFOs are on every sheet."));
+}
+
 async function ufoInstall() {
   if (!ufo.src || !ufo.check || !ufo.check.fits) { toast("Pick your Northern Lights RPF first.", true); return; }
   if (!(await confirmHost(`Close FiveM first.\n\nThis puts ${ufo.name}.rpf in FiveM's mods folder: your Northern Lights pack with its pictures swapped for UFOs. ` +
     `If the original Northern Lights RPF (or a shooting-star, fireworks or other one made from it) is in mods too, take it out so they don't sit on top of each other.`))) return;
   ufo.busy = "Building…"; ufoRender();
-  const res = await request({ op: "meteors.install", src: ufo.src, name: ufo.name, image: ufoImage() });
+  const res = await request({ op: "ufos.install", src: ufo.src, name: ufo.name, image: ufoImage(), main: ufoMainImage() });
   ufo.busy = ""; ufoRender();
-  if (res) toast(`Installed ${fileName(res.rpf)} (${res.textures} picture${res.textures === 1 ? "" : "s"} swapped). Start FiveM and look up at night.`);
+  if (res) ufoDone(res, "Installed");
 }
 
 async function ufoSave() {
@@ -302,9 +348,9 @@ async function ufoSave() {
   const pick = await request({ op: "host.saveDialog", filter: "rpf", path: ufo.name + ".rpf" });
   if (!pick || pick.cancelled) return;
   ufo.busy = "Building…"; ufoRender();
-  const res = await request({ op: "meteors.make", src: ufo.src, dest: pick.path, image: ufoImage() });
+  const res = await request({ op: "ufos.make", src: ufo.src, dest: pick.path, image: ufoImage(), main: ufoMainImage() });
   ufo.busy = ""; ufoRender();
-  if (res) { toast(`Saved ${fileName(res.rpf)}.`); Host.raw({ op: "host.showFile", path: res.rpf }); }
+  if (res) { ufoDone(res, "Saved"); Host.raw({ op: "host.showFile", path: res.rpf }); }
 }
 
 function ufoRender() {
@@ -325,7 +371,7 @@ function ufoRender() {
   root.replaceChildren(h("div.pk", {},
     h("div.pkhead", {},
       h("h2", { text: "UFOs" }),
-      h("p", { text: "A saucer hovering in the night sky with chasing lights and a tractor beam, a smaller one flying past firing lasers, and twinkling stars. Turn the saucers off for twinkling stars on their own. Like the shooting stars, they ride on a Northern Lights sky pack: its 64-picture flipbook is swapped for UFOs you design here. Its models and the way it sits in the sky stay exactly as they are." })),
+      h("p", { text: "A saucer hovering in the night sky with chasing lights and a tractor beam, and a smaller one flying past firing lasers. Like the shooting stars, they ride on a Northern Lights sky pack: the UFOs go on its few curtain-end sheets round the edge of the map, so there are a handful in the sky rather than a wall of them. Its models and the way it sits in the sky stay exactly as they are." })),
     h("div.pkcard", {},
       h("div.pkrow", {},
         h("div.pklabel", {}, h("b", { text: "1. Your Northern Lights RPF" }),
@@ -339,7 +385,7 @@ function ufoRender() {
           h("button.btn", { text: "Pick an RPF…", onclick: ufoPick })))),
     h("div.pkcard", {},
       h("div", { style: { display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: "14px" } },
-        h("div", {}, h("small.optnote", { text: "Playing, as one sheet shows it" }), h("canvas#ufoPlay", { width: 1024, height: 512, style: { width: "100%", borderRadius: "8px", display: "block" } })),
+        h("div", {}, h("small.optnote", { text: "Playing, the shape one sheet shows it in the game" }), h("canvas#ufoPlay", { width: 1024, height: 716, style: { width: "100%", borderRadius: "8px", display: "block" } })),
         h("div", {}, h("small.optnote", { text: "The whole flipbook: 64 pictures" }), h("canvas#ufoSheetView", { width: 1024, height: 512, style: { width: "100%", borderRadius: "8px", display: "block", background: "#05070f" } }))),
       h("div.cbctl", { style: { marginTop: "10px" } },
         colour("Hull", "hull"), colour("Rim lights", "lights"), colour("Dome & core", "core"), colour("Beam", "beamColour"),
@@ -349,8 +395,9 @@ function ufoRender() {
         slider("Brightness", "bright", 0.4, 1, 0.05, (v) => Math.round(v * 100) + "%"),
         slider("Star amount", "stars", 0.3, 3, 0.1, (v) => Math.round(v * 100) + "%", "How many twinkling stars"),
         slider("Star layout", "seed", 1, 50, 1, (v) => "#" + v, "A different spread of stars and beam specks"),
+        tick("Hide the pack's long curtains (recommended: they'd make a wall of stretched UFOs)", "clearMain"),
         tick("Hovering saucer", "saucer"), tick("Tractor beam", "beam"), tick("A second saucer flying past with lasers", "flyby"), tick("Twinkling stars", "sparkles")),
-      h("small.optnote", { text: "The pack adds this on top of the sky, so dark colours come out see-through and bright ones solid. Keep the hull light for a solid metal look." })),
+      h("small.optnote", { text: "The UFOs go on the few sheets at the ends of the pack's curtains, round the edge of the map, low over the horizon. Look out towards the sea or past the hills at night." })),
     h("div.pkcard", {},
       h("label.npfield", {}, h("span", { text: "Name of the RPF" }),
         h("input.field", { value: ufo.name, maxlength: "40", spellcheck: "false", oninput: (ev) => { ufo.name = ev.target.value.replace(/[^A-Za-z0-9_-]+/g, "_"); store.set("ufos.name", ufo.name); } })),
