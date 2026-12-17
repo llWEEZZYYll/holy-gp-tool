@@ -20,7 +20,7 @@ const drg = {
   name: store.get("dragon.name", "holy_dragon"),
   o: Object.assign({
     body: "#2b2733", wing: "#4a1a78", glow: "#c77dff", eyes: "#ff4dff", crystal: "#c45cff", stone: "#0c0915", rock: "#3a2350",
-    island: false, x: -300, y: -700, height: 0, length: 340, flight: 900, tallest: 1100, pillars: 12, spread: 2200, floating: 10, seed: 3, loop: 10,
+    island: false, x: -300, y: -700, height: 0, length: 340, flight: 900, tallest: 1100, pillars: 12, spread: 2200, floating: 3, seed: 3, loop: 10,
     beams: true, allHours: true, bright: 1, nightGlow: 1, dragon: false,
   }, store.get("dragon.o3", {})),
   busy: "",
