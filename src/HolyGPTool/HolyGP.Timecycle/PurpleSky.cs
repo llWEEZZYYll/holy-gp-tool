@@ -1,4 +1,5 @@
 using System;
+using HolyGP.Clouds;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -157,11 +158,13 @@ internal static class PurpleSky
 	}
 
 	/// <summary>
-	/// Takes all the snow out of the pack: every snowy weather in the pack's weather list gets no
-	/// falling snow, no snow mist and no snow on the ground (Snow.Remove, which also takes out a
-	/// flake picture the pack has). A pack without its own weather list first gets a copy of the
-	/// game's, so a snowy weather the server picks (like XMAS) has no snow either. Any snow flakes
-	/// left in the pack's effect files are made fully see-through as well.
+	/// Takes all the snow out, in the pack and in FiveM's own folder (FiveM.app):
+	/// every snowy weather in a weather list gets no falling snow, no snow mist and no snow on the ground;
+	/// a pack without its own weather list first gets a copy of the game's, so a snowy weather the server
+	/// picks (like XMAS) has no snow either. Because a server can still force snow, every snowflake
+	/// picture (fxweather.ytd "snow") in the mods folders is made fully see-through too, and if there is
+	/// none the game's weather textures go in the pack with a see-through flake - so whatever colour the
+	/// flakes were and whatever weather is on, nothing is drawn.
 	/// </summary>
 	public static object NoSnow(string timecycle, string? gta)
 	{
@@ -170,22 +173,50 @@ internal static class PurpleSky
 		string list = Path.Combine(data, "levels", "gta5", "weather.xml");
 		bool copied = false;
 		gta ??= GameDefaults.FindGta();
-		if (!File.Exists(list) && gta != null && GameDefaults.IsGta(gta) && GameDefaults.LevelFiles(gta).TryGetValue("weather.xml", out byte[]? game))
+		if (gta != null && !GameDefaults.IsGta(gta)) gta = null;
+		if (!File.Exists(list) && gta != null && GameDefaults.LevelFiles(gta).TryGetValue("weather.xml", out byte[]? game))
 		{
 			Directory.CreateDirectory(Path.GetDirectoryName(list)!);
 			File.WriteAllBytes(list, game);
 			copied = true;
 		}
 		object removed = Snow.Remove(timecycle);
-		object hidden = HideFlakes(timecycleDir);
-		return new { removed, copiedGameList = copied, hasList = File.Exists(list), hidden };
+		string pack = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(data))) ?? "";
+		var roots = new List<string> { pack };
+		string app = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FiveM", "FiveM.app");
+		if (Directory.Exists(app) && !Same(app, pack)) roots.Add(app);
+
+		var weathers = new List<string>();
+		var effects = new List<string>();
+		var pictures = new List<string>();
+		foreach (string root in roots)
+		{
+			string d = Path.Combine(root, "citizen", "common", "data");
+			string w = Path.Combine(d, "levels", "gta5", "weather.xml");
+			if (!Same(root, pack) && File.Exists(w) && Snow.ZeroWeatherList(w) > 0) weathers.Add(w);
+			effects.AddRange(HideFlakes(Path.Combine(d, "levels", "gta5", "weather")));
+			pictures.AddRange(SnowFlakes.HideAll(Path.Combine(root, "mods")));
+		}
+		string? added = null;
+		string? note = null;
+		if (pictures.Count == 0)
+		{
+			if (gta != null)
+			{
+				try { added = SnowFlakes.HideWithGame(pack, gta); }
+				catch (Exception ex) { note = "Couldn't add a see-through snowflake: " + ex.Message; }
+			}
+			else note = "GTA V wasn't found, so the game's snowflake picture couldn't be made see-through.";
+		}
+		return new { removed, copiedGameList = copied, hasList = File.Exists(list), otherLists = weathers, effects, pictures, added, note };
 	}
 
+	private static bool Same(string a, string b) =>
+		string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+
 	/// <summary>Makes the pack's snow flakes (and the snow mist) fully see-through.</summary>
-	private static object HideFlakes(string timecycleDir)
+	private static List<string> HideFlakes(string weather)
 	{
-		string data = Path.GetDirectoryName(timecycleDir) ?? "";
-		string weather = Path.Combine(data, "levels", "gta5", "weather");
 		var done = new List<string>();
 		if (Directory.Exists(weather))
 		{
@@ -206,6 +237,6 @@ internal static class PurpleSky
 				}
 			}
 		}
-		return new { files = done, found = Directory.Exists(weather) };
+		return done;
 	}
 }

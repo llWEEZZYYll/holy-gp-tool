@@ -437,6 +437,25 @@ internal static class Snow
 	{
 		string text = DataDir(timecycle);
 		string text2 = WeatherXml(text);
+		int weathers = ZeroWeatherList(text2);
+		string directoryName = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(text)));
+		bool flag = SnowFlakes.InPack(directoryName);
+		if (flag)
+		{
+			SnowFlakes.Remove(directoryName);
+		}
+		return new
+		{
+			ok = true,
+			weathers = weathers,
+			flakes = flag,
+			hasList = File.Exists(text2)
+		};
+	}
+
+	/// <summary>Takes the snow out of every snowy weather in one weather list. Returns how many weathers changed.</summary>
+	internal static int ZeroWeatherList(string text2)
+	{
 		int weathers = 0;
 		if (File.Exists(text2))
 		{
@@ -468,19 +487,7 @@ internal static class Snow
 				}
 			}
 		}
-		string directoryName = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(text)));
-		bool flag = SnowFlakes.InPack(directoryName);
-		if (flag)
-		{
-			SnowFlakes.Remove(directoryName);
-		}
-		return new
-		{
-			ok = true,
-			weathers = weathers,
-			flakes = flag,
-			hasList = File.Exists(text2)
-		};
+		return weathers;
 	}
 
 	private static void Keep(string file)

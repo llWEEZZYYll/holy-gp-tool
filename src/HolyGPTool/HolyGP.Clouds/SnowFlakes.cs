@@ -898,6 +898,54 @@ internal static class SnowFlakes
 		return list;
 	}
 
+	/// <summary>A fully see-through snowflake picture: flakes still "fall" but nothing is drawn.</summary>
+	internal static Texture Clear(int w, int h)
+	{
+		w = Math.Clamp(w, 4, 256) / 4 * 4;
+		h = Math.Clamp(h, 4, 256) / 4 * 4;
+		return TextureDoc.Make(new byte[w * h * 4], w, h, TextureFormat.D3DFMT_A8R8G8B8);
+	}
+
+	/// <summary>
+	/// Makes the snowflake picture in every archive in a mods folder fully see-through, whatever colour
+	/// it was (a red flake from another pack included). Returns the archives changed.
+	/// </summary>
+	public static List<string> HideAll(string modsDir)
+	{
+		var done = new List<string>();
+		if (!Directory.Exists(modsDir)) return done;
+		foreach (string rpf in Directory.GetFiles(modsDir, "*.rpf").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+		{
+			try
+			{
+				RpfFileEntry? hit = FindIn(rpf);
+				if (hit == null) continue;
+				Texture? pic = TextureDoc.LoadFromArchive(hit).Textures.FirstOrDefault(x => x.Name.Equals(Picture, StringComparison.OrdinalIgnoreCase));
+				if (pic == null) continue;
+				int w = pic.Width, h = pic.Height;
+				Backups.Keep(rpf);
+				CloudRpf.Guarded(rpf, () =>
+				{
+					TextureDoc doc = TextureDoc.LoadFromArchive(FindIn(rpf) ?? throw new InvalidDataException("fxweather.ytd went missing."));
+					doc.ReplaceWith(Picture, Clear(w, h));
+					doc.SaveToArchive();
+				});
+				done.Add(Path.GetFileName(rpf));
+			}
+			catch (Exception ex)
+			{
+				done.Add(Path.GetFileName(rpf) + " (couldn't change it: " + ex.Message + ")");
+			}
+		}
+		return done;
+	}
+
+	/// <summary>Puts the game's weather textures in the pack with a see-through snowflake picture.</summary>
+	public static string HideWithGame(string pack, string gta)
+	{
+		return PutGameTexture(pack, gta, File_, Picture, Clear(64, 64), fresh: true).Target;
+	}
+
 	public static object Remove(string pack)
 	{
 		string target = FlakesArchive(pack);

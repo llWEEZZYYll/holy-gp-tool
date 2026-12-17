@@ -560,17 +560,25 @@ async function genPurple() {
 }
 
 function noSnowText(s) {
-  if (!s.hasList) return "Couldn't take the snow out: the pack has no weather list and GTA V wasn't found to copy the game's.";
-  return `Snow taken out${s.removed && s.removed.weathers ? ` of ${s.removed.weathers} weather${s.removed.weathers === 1 ? "" : "s"}` : ""}` +
-    (s.copiedGameList ? " (the game's weather list was added to the pack for it)" : "") + ".";
+  const parts = [];
+  const w = (s.removed && s.removed.weathers || 0) + (s.otherLists ? s.otherLists.length : 0);
+  if (w) parts.push(`snow taken out of ${w} weather${w === 1 ? "" : "s"}`);
+  if (s.copiedGameList) parts.push("the game's weather list was added to the pack");
+  const pics = (s.pictures || []).length + (s.added ? 1 : 0);
+  if (pics) parts.push(`snowflakes made invisible (${[...(s.pictures || []), ...(s.added ? [s.added.split(/[\\/]/).pop()] : [])].join(", ")})`);
+  if (s.effects && s.effects.length) parts.push("snow effects made see-through");
+  let t = parts.length ? parts.join("; ") : "No snow found to take out";
+  t = t[0].toUpperCase() + t.slice(1) + ".";
+  if (s.note) t += " " + s.note;
+  return t;
 }
 
 /** Takes all the snow out of the pack (PurpleSky.NoSnow): saved straight away. */
 async function genNoSnow() {
   if (!tc.info || !tc.info.path) return;
-  if (!(await confirmHost("Take all the snow out of this pack?\n\nEvery snowy weather (XMAS too) gets no falling snow, no snow mist and no snow on the ground, and any snow flake picture in the pack is removed. The files are saved straight away; each one is backed up first."))) return;
+  if (!(await confirmHost("Take all the snow out of this pack?\n\nEvery snowy weather (XMAS too) gets no falling snow, no snow mist and no snow on the ground, and every snowflake picture (in this pack and in FiveM's mods folder) is made invisible, so even snow a server forces can't be seen. The files are saved straight away; each one is backed up first."))) return;
   const res = await request({ op: "tc.noSnow", path: tc.info.path, gta: store.get("newpack.gta", "") || undefined });
-  if (res) toast(noSnowText(res.snow) + " Restart FiveM to see it.", !res.snow.hasList);
+  if (res) toast(noSnowText(res.snow) + " Restart FiveM to see it.", !!res.snow.note);
 }
 
 /** "0 (dark)", "+1.5 (bright)"... for the Night brightness slider. */
