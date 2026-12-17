@@ -19,10 +19,10 @@ const drg = {
   check: null,
   name: store.get("dragon.name", "holy_dragon"),
   o: Object.assign({
-    body: "#2b2733", wing: "#4a1a78", glow: "#c77dff", eyes: "#ff4dff", crystal: "#ff9cf5", stone: "#170c24", rock: "#3a2350",
-    x: -300, y: -700, height: 650, length: 150, flight: 420, tallest: 260, pillars: 10, seed: 3, loop: 10,
+    body: "#2b2733", wing: "#4a1a78", glow: "#c77dff", eyes: "#ff4dff", crystal: "#c45cff", stone: "#0c0915", rock: "#3a2350",
+    island: false, x: -300, y: -700, height: 0, length: 340, flight: 900, tallest: 1100, pillars: 12, spread: 2200, floating: 10, seed: 3, loop: 10,
     beams: true, allHours: true, bright: 1, nightGlow: 1,
-  }, store.get("dragon.o", {})),
+  }, store.get("dragon.o2", {})),
   busy: "",
   root: null,
   raf: 0, frame: 0, last: 0,
@@ -64,11 +64,25 @@ function drgStone(x, ox, oy, [rx, ry, rw, rh], base, fleck, seed, f, rim) {
 
 function drgFill(x, ox, oy, [rx, ry, rw, rh], colour) { x.clearRect(ox + rx, oy + ry, rw, rh); x.fillStyle = colour; x.fillRect(ox + rx, oy + ry, rw, rh); }
 
+/** Pixel-style stone: a grid of near-black squares, some a little lighter or purple, a few glinting. */
+function drgPixelStone(x, ox, oy, [rx, ry, rw, rh], base, tint, seed, f) {
+  const r = drgRand(seed), px = 8;
+  for (let yy = 0; yy < rh; yy += px) for (let xx = 0; xx < rw; xx += px) {
+    const v = r(), t = r(), tw = r();
+    let col;
+    if (v < 0.5) col = drgCol(base, 0.75 + t * 0.35);
+    else if (v < 0.82) col = drgCol(base, 1.25 + t * 0.5);
+    else if (v < 0.97) col = drgCol(tint, 0.22 + t * 0.2);
+    else col = drgCol(tint, 0.45 + 0.35 * (0.5 + 0.5 * Math.sin((f / DRG_FRAMES) * Math.PI * 2 * 3 + tw * 40)));
+    x.fillStyle = col; x.fillRect(ox + rx + xx, oy + ry + yy, px, px);
+  }
+}
+
 /** One picture of the flipbook. */
 function drgFrame(x, ox, oy, f, o) {
   const pulse = 0.78 + 0.22 * Math.sin((f / DRG_FRAMES) * Math.PI * 2 * 4);
   const b = o.bright;
-  drgStone(x, ox, oy, DRG.obsidian, o.stone, "#6a35b0", 11, f, true);
+  drgPixelStone(x, ox, oy, DRG.obsidian, o.stone, o.crystal, 11, f);
   drgStone(x, ox, oy, DRG.rockTop, o.rock, "#8f6bb8", 21, f, false);
   drgStone(x, ox, oy, DRG.rockSide, drgHex(o.rock, 0.7), "#6d4a96", 22, f, false);
   drgStone(x, ox, oy, DRG.rockBottom, drgHex(o.rock, 0.45), "#4c2f70", 23, f, false);
@@ -82,10 +96,10 @@ function drgFrame(x, ox, oy, f, o) {
   g.addColorStop(1, "rgba(0,0,0,0)");
   x.fillStyle = g; x.fillRect(ox + hx, oy + hy, hw, hh);
   drgFill(x, ox, oy, DRG.swatch(S_CORE), drgCol(o.crystal, (0.8 + 0.45 * pulse) * b));
-  drgFill(x, ox, oy, DRG.swatch(S_SHELL), drgCol(o.crystal, 0.75, 0.3));
-  drgFill(x, ox, oy, DRG.swatch(S_BAR), drgCol("#dccfff"));
+  drgFill(x, ox, oy, DRG.swatch(S_SHELL), drgCol(o.crystal, 0.6, 0.22));
+  drgFill(x, ox, oy, DRG.swatch(S_BAR), drgCol(o.crystal, (0.85 + 0.3 * pulse) * b));
   drgFill(x, ox, oy, DRG.swatch(S_BASE), drgCol("#1d1b22"));
-  drgFill(x, ox, oy, DRG.swatch(S_OBSTOP), drgCol(o.stone, 1.25));
+  drgFill(x, ox, oy, DRG.swatch(S_OBSTOP), drgCol(o.stone, 1.4));
   drgFill(x, ox, oy, DRG.swatch(S_CAGE), drgCol("#a7a1b2"));
   drgFill(x, ox, oy, DRG.swatch(S_EDGE), drgCol(o.glow, 0.8 * pulse * b, 0.9));
   // The dragon skins: only skin f is painted in picture f.
@@ -116,14 +130,14 @@ function drgSheet() {
 function drgArgs() {
   const o = drg.o;
   return { x: o.x, y: o.y, height: o.height, length: o.length, flight: o.flight, tallest: o.tallest, pillars: o.pillars, seed: o.seed,
-    loop: o.loop, beams: o.beams, allHours: o.allHours, glow: o.nightGlow };
+    loop: o.loop, beams: o.beams, allHours: o.allHours, glow: o.nightGlow, island: o.island, spread: o.spread, floating: o.floating };
 }
 
 // ---------------------------------------------------------------- the 3D preview
 
 async function drgLoadMesh() {
   const a = drgArgs();
-  const key = JSON.stringify([a.length, a.flight, a.tallest, a.pillars, a.seed, a.beams]);
+  const key = JSON.stringify([a.length, a.flight, a.tallest, a.pillars, a.seed, a.beams, a.island, a.spread, a.floating]);
   if (key === drg.meshKey && drg.mesh) return;
   drg.meshKey = key;
   const m = await request({ op: "dragon.preview", ...a });
@@ -143,12 +157,12 @@ function drgSample(u, v, f) {
 function drgRender3d(cv, f, cam) {
   const x = cv.getContext("2d"), W = cv.width, H = cv.height;
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "#05020c"); g.addColorStop(0.6, "#160a2a"); g.addColorStop(1, "#2a1245");
+  g.addColorStop(0, "#12062a"); g.addColorStop(0.6, "#2c0f5c"); g.addColorStop(1, "#4b1d8c");
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   for (let i = 0; i < 220; i++) { x.fillStyle = `rgba(230,210,255,${0.25 + 0.5 * ((i * 37) % 10) / 10})`; x.fillRect((i * 7919) % W, (i * 104729) % H, 1.3, 1.3); }
   const m = drg.mesh;
   if (!m || !drg.pixels) return;
-  const R = (cam.dist || Math.max(700, drg.o.flight * 2.4)) / cam.zoom;
+  const R = (cam.dist || Math.max(700, drg.o.flight * 2.4, drg.o.island ? 0 : drg.o.spread * 2.2)) / cam.zoom;
   const [tx, ty, tz] = cam.at || [0, 0, drg.o.tallest * 0.45];
   const ex = tx + Math.cos(cam.spin) * Math.cos(cam.tilt) * R, ey = ty + Math.sin(cam.spin) * Math.cos(cam.tilt) * R, ez = tz + Math.sin(cam.tilt) * R;
   let fx = tx - ex, fy = ty - ey, fz = tz - ez; const fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
@@ -176,7 +190,7 @@ function drgRender3d(cv, f, cam) {
         // The middle of the halo square: the middle of the triangle's longest side.
         const d2 = (p, q) => (v[p * 6] - v[q * 6]) ** 2 + (v[p * 6 + 1] - v[q * 6 + 1]) ** 2 + (v[p * 6 + 2] - v[q * 6 + 2]) ** 2;
         const [p, q] = [[a, b], [b, c], [a, c]].sort((m1, m2) => d2(m2[0], m2[1]) - d2(m1[0], m1[1]))[0];
-        halos.push([(sx[p] + sx[q]) / 2, (sy[p] + sy[q]) / 2, (sz[p] + sz[q]) / 2]);
+        halos.push([(sx[p] + sx[q]) / 2, (sy[p] + sy[q]) / 2, Math.hypot(sx[p] - sx[q], sy[p] - sy[q]) / 2]);
         continue;
       }
       const col = drgSample(u, vv, f);
@@ -196,10 +210,10 @@ function drgRender3d(cv, f, cam) {
   x.globalCompositeOperation = "lighter";
   const pulse = 0.78 + 0.22 * Math.sin((f / DRG_FRAMES) * Math.PI * 2 * 4);
   const seen = new Set();
-  for (const [hx, hy, hz] of halos) {
+  for (const [hx, hy, hr] of halos) {
     const key = Math.round(hx / 4) + "," + Math.round(hy / 4);
     if (seen.has(key)) continue; seen.add(key);
-    const r = Math.max(4, 28 * focal / hz * (drg.o.tallest / 260));
+    const r = Math.max(4, hr * 0.6);
     const gg = x.createRadialGradient(hx, hy, 0, hx, hy, r);
     gg.addColorStop(0, drgCol("#ffffff", 1, 0.9 * pulse)); gg.addColorStop(0.2, drgCol(drg.o.crystal, 1, 0.6 * pulse)); gg.addColorStop(1, "rgba(0,0,0,0)");
     x.fillStyle = gg; x.fillRect(hx - r, hy - r, r * 2, r * 2);
@@ -268,7 +282,7 @@ function drgRender() {
   if (!root) return;
   let timer = 0;
   const changed = (shape) => {
-    store.set("dragon.o", drg.o);
+    store.set("dragon.o2", drg.o);
     drgSheet();
     if (shape) { clearTimeout(timer); timer = setTimeout(drgLoadMesh, 250); }
   };
@@ -283,7 +297,17 @@ function drgRender() {
   const tick = (label, key, shape) => h("label.check", {},
     h("input", { type: "checkbox", checked: drg.o[key], onchange: (ev) => { drg.o[key] = ev.target.checked; changed(shape); } }), label);
   const m = (v) => v + " m";
-  const c = drg.check;
+  const c = drg.check, island = drg.o.island;
+  const setStyle = (isl) => {
+    Object.assign(drg.o, isl ? { island: true, height: 650, length: 150, flight: 420, tallest: 260, pillars: 10 }
+      : { island: false, height: 0, length: 340, flight: 900, tallest: 1100, pillars: 12 });
+    store.set("dragon.o2", drg.o); drg.meshKey = ""; drgRender();
+  };
+  const style = h("div.pkrow", {}, h("div.pklabel", {}, h("b", { text: "Style" }),
+      h("small.wrap", { text: island ? "A floating island of crystal pillars high over the city, the dragon circling it." : "Giant black towers standing round the city with neon crystals floating over them, the dragon flying between them." })),
+    h("div.pkbtns", {},
+      h(island ? "button.btn" : "button.btn.pink", { text: "Giant towers", onclick: () => setStyle(false) }),
+      h(island ? "button.btn.pink" : "button.btn", { text: "Floating island", onclick: () => setStyle(true) })));
   const play = h("canvas#drgPlay", { width: 1280, height: 640, style: { width: "100%", borderRadius: "8px", display: "block", cursor: "grab", touchAction: "none" },
     onpointerdown: (ev) => { drg.drag = { x: ev.clientX, y: ev.clientY, spin: drg.spin, tilt: drg.tilt }; ev.target.setPointerCapture(ev.pointerId); },
     onpointermove: (ev) => { if (!drg.drag) return; drg.spin = drg.drag.spin - (ev.clientX - drg.drag.x) * 0.008; drg.tilt = Math.max(-0.6, Math.min(1.2, drg.drag.tilt + (ev.clientY - drg.drag.y) * 0.006)); },
@@ -292,7 +316,8 @@ function drgRender() {
   root.replaceChildren(h("div.pk", {},
     h("div.pkhead", {},
       h("h2", { text: "Dragon & crystal pillars" }),
-      h("p", { text: "A floating island of dark stone pillars, each crowned with a glowing crystal, with a dragon flying round it beating its wings, high over Los Santos. Like the UFOs, it rides on a Northern Lights sky pack you have: two of its sky models become the island and the dragon. No script needed." })),
+      h("p", { text: "Giant black stone towers round Los Santos with glowing crystals floating over them, and a dragon flying between them beating its wings. Like the UFOs, it rides on a Northern Lights sky pack you have: two of its sky models become the towers and the dragon. No script needed." }),
+      style),
     h("div.pkcard", {},
       h("div.pkrow", {},
         h("div.pklabel", {}, h("b", { text: "1. Your Northern Lights RPF" }),
@@ -310,20 +335,24 @@ function drgRender() {
       h("div.cbctl", { style: { marginTop: "10px" } },
         colour("Dragon", "body"), colour("Wing skin", "wing"), colour("Wing glow", "glow"), colour("Eyes", "eyes"),
         colour("Crystals", "crystal"), colour("Pillar stone", "stone"), colour("Island rock", "rock"),
-        slider("Dragon size", "length", 60, 320, 10, m, "Nose to tail", true),
-        slider("Flight loop", "flight", 220, 900, 10, m, "How far from the middle of the island the dragon flies", true),
-        slider("Tallest pillar", "tallest", 120, 450, 10, m, "The other pillars are shorter", true),
-        slider("Pillars", "pillars", 4, 14, 1, String, "How many pillars stand round the island", true),
+        slider("Dragon size", "length", 60, 600, 10, m, "Nose to tail", true),
+        slider("Flight loop", "flight", 220, 2500, 10, m, "How far from the middle the dragon flies", true),
+        slider("Tallest pillar", "tallest", 120, island ? 450 : 1600, 10, m, "The other pillars are shorter", true),
+        slider("Pillars", "pillars", 4, 16, 1, String, "How many pillars there are", true),
+        ...(island ? [] : [
+          slider("Tower distance", "spread", 800, 3800, 50, (v) => (v / 1000).toFixed(2) + " km", "How far out from the middle the towers stand", true),
+          slider("Floating crystals", "floating", 0, 24, 1, String, "Extra crystals floating in the sky between the towers", true)]),
         slider("Layout", "seed", 1, 50, 1, (v) => "#" + v, "A different set of pillars", true),
         slider("One lap takes", "loop", 5, 30, 1, (v) => v + " s", "How long the dragon takes to fly once round (the pack plays its flipbook at this speed)"),
-        slider("Height over the city", "height", 300, 1500, 25, m, "Where the island floats"),
+        slider(island ? "Height over the city" : "Ground level", "height", island ? 300 : -100, island ? 1500 : 300, island ? 25 : 10, m, island ? "Where the island floats" : "Raise this if the towers' feet show above the ground"),
         slider("East / west", "x", -3000, 3000, 50, (v) => (v / 1000).toFixed(2) + " km", "Map position of the island (city centre is about -0.3 km)"),
         slider("North / south", "y", -3500, 7000, 50, (v) => (v / 1000).toFixed(2) + " km", "Map position of the island (city centre is about -0.7 km)"),
         slider("Brightness", "bright", 0.4, 1, 0.05, (v) => Math.round(v * 100) + "%"),
         slider("Night glow", "nightGlow", 0.2, 3, 0.1, (v) => Math.round(v * 100) + "%", "How brightly the stone and the dragon show at night"),
         tick("Beams from the crystals to the dragon", "beams", true),
         tick("Show all day and night (the pack's own models only show 8 pm – 6 am)", "allHours", false)),
-      h("small.optnote", { text: "Everything else from the Northern Lights pack is hidden. The island floats over the city by default: look up from downtown, Vespucci or the Vinewood Hills." })),
+      h("small.optnote", { text: island ? "Everything else from the Northern Lights pack is hidden. The island floats over the city by default: look up from downtown, Vespucci or the Vinewood Hills."
+        : "Everything else from the Northern Lights pack is hidden. The towers stand round the city: you'll see them over the rooftops from anywhere in Los Santos. For the purple sky and purple light over everything, set the timecycle colours in your graphics pack too." })),
     h("div.pkcard", {},
       h("label.npfield", {}, h("span", { text: "Name of the RPF" }),
         h("input.field", { value: drg.name, maxlength: "40", spellcheck: "false", oninput: (ev) => { drg.name = ev.target.value.replace(/[^A-Za-z0-9_-]+/g, "_"); store.set("dragon.name", drg.name); } })),

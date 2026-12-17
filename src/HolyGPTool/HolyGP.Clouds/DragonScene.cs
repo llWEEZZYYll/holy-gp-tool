@@ -12,8 +12,9 @@ using SharpDX;
 namespace HolyGP.Clouds;
 
 /// <summary>
-/// A dragon circling a floating island of dark crystal-topped pillars, high over Los Santos, built
-/// on a Northern Lights sky pack the way the 3D UFOs are. The dragon and the scene are our own
+/// A dragon flying round giant black towers that stand round Los Santos, with glowing crystals
+/// floating over them and in the sky (or, as an option, round a floating island of smaller
+/// crystal-topped pillars), built on a Northern Lights sky pack the way the 3D UFOs are. The dragon and the scene are our own
 /// design: a blocky, segmented dragon with bony wings, and square stone pillars each crowned with
 /// a glowing crystal.
 ///
@@ -34,11 +35,17 @@ namespace HolyGP.Clouds;
 /// </summary>
 internal static class DragonScene
 {
+	/// <summary>
+	/// Island false (the default): giant towers standing on the ground round the city, <see cref="Spread"/>
+	/// metres out, with crystals floating over them and more crystals floating in the sky
+	/// (<see cref="Floating"/>). Island true: a floating island of smaller pillars <see cref="Height"/>
+	/// metres up. Either way the scene's middle is at X, Y, Height.
+	/// </summary>
 	public record Options(
-		double X = -300.0, double Y = -700.0, double Height = 650.0,
-		double Length = 150.0, double Flight = 420.0, double Tallest = 260.0,
-		int Pillars = 10, int Seed = 3, double Loop = 10.0, bool Beams = true, bool AllHours = true,
-		double Glow = 1.0);
+		double X = -300.0, double Y = -700.0, double Height = 0.0,
+		double Length = 340.0, double Flight = 900.0, double Tallest = 1100.0,
+		int Pillars = 12, int Seed = 3, double Loop = 10.0, bool Beams = true, bool AllHours = true,
+		double Glow = 1.0, bool Island = false, double Spread = 2200.0, int Floating = 10);
 
 	public record struct Vert(float X, float Y, float Z, float Nx, float Ny, float Nz, float U, float V);
 
@@ -167,28 +174,85 @@ internal static class DragonScene
 
 	// ---------------------------------------------------------------- the island and the pillars
 
-	public record Pillar(Vector3 Base, float Width, float Height, bool Cage)
+	public record Pillar(Vector3 Base, float Width, float Height, bool Cage, float Lift)
 	{
-		public Vector3 Crystal => Base + new Vector3(0, 0, Height + Width * 0.95f);
+		public Vector3 Crystal => Base + new Vector3(0, 0, Height + Lift);
 	}
+
+	/// <summary>How far below the scene's middle the giant towers start, so they stand in the ground.</summary>
+	private const float Buried = 150f;
 
 	public static List<Pillar> Pillars(Options o)
 	{
 		var rnd = new Random(o.Seed * 7919 + 3);
 		int n = Math.Clamp(o.Pillars, 3, 16);
-		float tall = (float)Math.Clamp(o.Tallest, 80.0, 600.0);
+		float tall = (float)Math.Clamp(o.Tallest, 80.0, 1800.0);
 		float ring = (float)Math.Clamp(o.Flight * 0.42, 110.0, 400.0);
 		var list = new List<Pillar>();
 		int tallest = rnd.Next(n);
+		if (!o.Island)
+		{
+			// Giant towers round the city, standing in the ground, each with a crystal floating over it.
+			float spread = (float)Math.Clamp(o.Spread, 600.0, 4000.0);
+			for (int i = 0; i < n; i++)
+			{
+				double a = i * Math.PI * 2 / n + (rnd.NextDouble() - 0.5) * 0.4;
+				float r = spread * (float)(0.55 + rnd.NextDouble() * 0.6);
+				float w = tall * (float)(0.075 + rnd.NextDouble() * 0.05);
+				float h = (i == tallest ? tall : tall * (float)(0.5 + rnd.NextDouble() * 0.45)) + Buried;
+				list.Add(new Pillar(new Vector3((float)Math.Cos(a) * r, (float)Math.Sin(a) * r, -Buried), w, h, rnd.NextDouble() < 0.2, w * 1.3f));
+			}
+			return list;
+		}
 		for (int i = 0; i < n; i++)
 		{
 			double a = i * Math.PI * 2 / n + (rnd.NextDouble() - 0.5) * 0.35;
 			float r = ring * (float)(0.85 + rnd.NextDouble() * 0.3);
 			float w = (float)(16 + rnd.NextDouble() * 14) * tall / 260f;
 			float h = i == tallest ? tall : tall * (float)(0.42 + rnd.NextDouble() * 0.45);
-			list.Add(new Pillar(new Vector3((float)Math.Cos(a) * r, (float)Math.Sin(a) * r, 0), w, h, rnd.NextDouble() < 0.3));
+			list.Add(new Pillar(new Vector3((float)Math.Cos(a) * r, (float)Math.Sin(a) * r, 0), w, h, rnd.NextDouble() < 0.3, w * 0.95f));
 		}
 		return list;
+	}
+
+	/// <summary>Crystals floating in the sky between the towers (centre and half-size).</summary>
+	public static List<(Vector3 C, float S)> FloatingCrystals(Options o)
+	{
+		var list = new List<(Vector3, float)>();
+		if (o.Island) return list;
+		var rnd = new Random(o.Seed * 389 + 7);
+		float tall = (float)Math.Clamp(o.Tallest, 80.0, 1800.0), spread = (float)Math.Clamp(o.Spread, 600.0, 4000.0);
+		int n = Math.Clamp(o.Floating, 0, 30);
+		for (int i = 0; i < n; i++)
+		{
+			double a = rnd.NextDouble() * Math.PI * 2;
+			float r = spread * (float)(0.15 + rnd.NextDouble() * 0.95);
+			list.Add((new Vector3((float)Math.Cos(a) * r, (float)Math.Sin(a) * r, tall * (float)(0.45 + rnd.NextDouble() * 0.6)), tall * (float)(0.022 + rnd.NextDouble() * 0.02)));
+		}
+		return list;
+	}
+
+	/// <summary>
+	/// A crystal: a cube stood on a corner, its frame in neon light, a faint see-through shell, a
+	/// bright core and a glow round it.
+	/// </summary>
+	private static void Crystal(Geo solid, Geo glow, Vector3 c, float s, float spin)
+	{
+		Quaternion q = Quaternion.RotationAxis(Vector3.UnitZ, 0.785f + spin) * Quaternion.RotationAxis(Vector3.UnitX, 0.6155f);
+		Vector3 ex = Vector3.Transform(Vector3.UnitX, q), ey = Vector3.Transform(Vector3.UnitY, q), ez = Vector3.Transform(Vector3.UnitZ, q);
+		var bar = Dot(Swatch(SBar));
+		float t = s * 0.085f;
+		for (int i = 0; i < 4; i++)
+		{
+			float sa = (i & 1) == 0 ? -1 : 1, sb = (i & 2) == 0 ? -1 : 1;
+			Bar(glow, c + (ex * sa + ey * sb - ez) * s, c + (ex * sa + ey * sb + ez) * s, t, _ => bar);
+			Bar(glow, c + (ex * sa - ey + ez * sb) * s, c + (ex * sa + ey + ez * sb) * s, t, _ => bar);
+			Bar(glow, c + (-ex + ey * sa + ez * sb) * s, c + (ex + ey * sa + ez * sb) * s, t, _ => bar);
+		}
+		Box(solid, c, ex, ey, ez, s * 0.92f, s * 0.92f, s * 0.92f, _ => Dot(Swatch(SShell)));
+		Quaternion q2 = Quaternion.RotationAxis(Vector3.UnitZ, 0.3f + spin) * Quaternion.RotationAxis(Vector3.UnitX, 0.6155f) * Quaternion.RotationAxis(Vector3.UnitY, 0.785f);
+		Box(glow, c, Vector3.Transform(Vector3.UnitX, q2), Vector3.Transform(Vector3.UnitY, q2), Vector3.Transform(Vector3.UnitZ, q2), s * 0.55f, s * 0.55f, s * 0.55f, _ => Dot(Swatch(SCore)));
+		Halo3(glow, c, s * 3.4f);
 	}
 
 	private static void Island(Geo g, Options o)
@@ -228,7 +292,7 @@ internal static class DragonScene
 		}
 	}
 
-	private static void PillarSolid(Geo g, Pillar p)
+	private static void PillarSolid(Geo g, Pillar p, bool island)
 	{
 		float w = p.Width, hw = w / 2;
 		int blocks = Math.Max(1, (int)Math.Round(p.Height / (w * 2)));
@@ -243,23 +307,11 @@ internal static class DragonScene
 			Box(g, p.Base + new Vector3(0, 0, bh * (b + 0.5f)), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, hw, hw, bh / 2, n => Math.Abs(n.Z) > 0.5f ? cap : face, skip);
 		}
 		Vector3 top = p.Base + new Vector3(0, 0, p.Height);
-		var stone = Dot(Swatch(SBase));
-		Box(g, top + new Vector3(0, 0, w * 0.12f), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, w * 0.32f, w * 0.32f, w * 0.12f, _ => stone, 1 << 5);
-		// The crystal's see-through shell and its frame: a cube stood on a corner.
-		Vector3 c = p.Crystal;
-		Quaternion q = Quaternion.RotationAxis(Vector3.UnitZ, 0.785f) * Quaternion.RotationAxis(Vector3.UnitX, 0.6155f);
-		Vector3 ex = Vector3.Transform(Vector3.UnitX, q), ey = Vector3.Transform(Vector3.UnitY, q), ez = Vector3.Transform(Vector3.UnitZ, q);
-		float s = w * 0.36f;
-		var bar = Dot(Swatch(SBar));
-		for (int i = 0; i < 4; i++)
+		if (island)
 		{
-			float sa = (i & 1) == 0 ? -1 : 1, sb = (i & 2) == 0 ? -1 : 1;
-			Bar(g, c + (ex * sa + ey * sb - ez) * s, c + (ex * sa + ey * sb + ez) * s, w * 0.035f, _ => bar);
-			Bar(g, c + (ex * sa - ey + ez * sb) * s, c + (ex * sa + ey + ez * sb) * s, w * 0.035f, _ => bar);
-			Bar(g, c + (-ex + ey * sa + ez * sb) * s, c + (ex + ey * sa + ez * sb) * s, w * 0.035f, _ => bar);
+			var stone = Dot(Swatch(SBase));
+			Box(g, top + new Vector3(0, 0, w * 0.12f), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, w * 0.32f, w * 0.32f, w * 0.12f, _ => stone, 1 << 5);
 		}
-		var shell = Dot(Swatch(SShell));
-		Box(g, c, ex, ey, ez, s * 0.92f, s * 0.92f, s * 0.92f, _ => shell);
 		if (p.Cage)
 		{
 			// Bars round the top, like a cage over the crystal.
@@ -278,13 +330,11 @@ internal static class DragonScene
 		}
 	}
 
-	private static void PillarGlow(Geo g, Pillar p)
+	private static void PillarGlow(Geo solid, Geo g, Pillar p, bool island)
 	{
-		Vector3 c = p.Crystal;
 		float w = p.Width;
-		Quaternion q = Quaternion.RotationAxis(Vector3.UnitZ, 0.3f) * Quaternion.RotationAxis(Vector3.UnitX, 0.6155f) * Quaternion.RotationAxis(Vector3.UnitY, 0.785f);
-		Box(g, c, Vector3.Transform(Vector3.UnitX, q), Vector3.Transform(Vector3.UnitY, q), Vector3.Transform(Vector3.UnitZ, q), w * 0.2f, w * 0.2f, w * 0.2f, _ => Dot(Swatch(SCore)));
-		Halo3(g, c, w * 1.25f);
+		Crystal(solid, g, p.Crystal, w * 0.36f, p.Base.X * 0.01f);
+		if (!island) return;
 		// A thin line of light along each corner of the pillar's top block.
 		Vector3 top = p.Base + new Vector3(0, 0, p.Height);
 		var edge = Dot(Swatch(SEdge));
@@ -302,8 +352,8 @@ internal static class DragonScene
 	/// <summary>Where the dragon is, and which way it faces, in place <paramref name="k"/> of its loop.</summary>
 	public static (Vector3 Pos, Vector3 Fwd, Vector3 Right, Vector3 Up) Flight(Options o, int k)
 	{
-		double R = Math.Clamp(o.Flight, 150.0, 1500.0);
-		float h = (float)Math.Clamp(o.Tallest, 80.0, 600.0) * 0.95f;
+		double R = Math.Clamp(o.Flight, 150.0, 3000.0);
+		float h = (float)Math.Clamp(o.Tallest, 80.0, 1800.0) * (o.Island ? 0.95f : 0.72f);
 		Vector3 P(double t) => new((float)(Math.Cos(t) * R), (float)(Math.Sin(t) * R * 0.82), h + (float)(Math.Sin(2 * t + 0.6) * R * 0.14));
 		double th = k * Math.PI * 2 / Copies;
 		Vector3 pos = P(th);
@@ -317,10 +367,10 @@ internal static class DragonScene
 		return (pos, fwd, right, up);
 	}
 
-	private static void Dragon(Geo solid, Geo glow, Options o, int k, List<Pillar> pillars)
+	private static void Dragon(Geo solid, Geo glow, Options o, int k, List<Vector3> crystals)
 	{
 		var (pos, F, Rt, Up) = Flight(o, k);
-		float u = (float)Math.Clamp(o.Length, 40.0, 500.0) / 41f;
+		float u = (float)Math.Clamp(o.Length, 40.0, 800.0) / 41f;
 		Vector3 W(float x, float y, float z) => pos + Rt * (x * u) + F * (y * u) + Up * (z * u);
 		Vector3 D(Vector3 local) => Vector3.Normalize(Rt * local.X + F * local.Y + Up * local.Z);
 
@@ -416,12 +466,12 @@ internal static class DragonScene
 		}
 
 		// A beam from the nearest crystal to the dragon's chest.
-		if (o.Beams && pillars.Count > 0)
+		if (o.Beams && crystals.Count > 0)
 		{
-			Pillar near = pillars.OrderBy(p => (p.Crystal - pos).LengthSquared()).First();
-			if ((near.Crystal - pos).Length() < o.Flight * 1.1)
+			Vector3 near = crystals.OrderBy(c => (c - pos).LengthSquared()).First();
+			if ((near - pos).Length() < Math.Max(o.Flight * 1.1, 900.0))
 			{
-				Ribbon(glow, near.Crystal, W(0, 2.5f, -0.6f), 0.6f * u, beam);
+				Ribbon(glow, near, W(0, 2.5f, -0.6f), 0.6f * u, beam);
 			}
 		}
 	}
@@ -433,15 +483,25 @@ internal static class DragonScene
 		var solid = new Geo();
 		var glow = new Geo();
 		List<Pillar> pillars = Pillars(o);
-		Island(solid, o);
+		var floating = FloatingCrystals(o);
+		if (o.Island)
+		{
+			Island(solid, o);
+		}
 		foreach (Pillar p in pillars)
 		{
-			PillarSolid(solid, p);
-			PillarGlow(glow, p);
+			PillarSolid(solid, p, o.Island);
+			PillarGlow(solid, glow, p, o.Island);
 		}
+		var rnd = new Random(o.Seed);
+		foreach (var (c, sz) in floating)
+		{
+			Crystal(solid, glow, c, sz, (float)(rnd.NextDouble() * Math.PI));
+		}
+		var crystals = pillars.Select(p => p.Crystal).Concat(floating.Select(f => f.C)).ToList();
 		for (int k = 0; k < Copies; k++)
 		{
-			Dragon(solid, glow, o, k, pillars);
+			Dragon(solid, glow, o, k, crystals);
 		}
 		foreach (var (g, name) in new[] { (solid, "solid"), (glow, "glow") })
 		{
@@ -681,8 +741,9 @@ internal static class DragonScene
 
 	public static Options Read(JsonObject a)
 	{
-		return new Options(D("x", -300.0), D("y", -700.0), D("height", 650.0), D("length", 150.0), D("flight", 420.0), D("tallest", 260.0),
-			(int)D("pillars", 10.0), (int)D("seed", 3.0), D("loop", 10.0), a["beams"]?.GetValue<bool>() ?? true, a["allHours"]?.GetValue<bool>() ?? true, D("glow", 1.0));
+		return new Options(D("x", -300.0), D("y", -700.0), D("height", 0.0), D("length", 340.0), D("flight", 900.0), D("tallest", 1100.0),
+			(int)D("pillars", 12.0), (int)D("seed", 3.0), D("loop", 10.0), a["beams"]?.GetValue<bool>() ?? true, a["allHours"]?.GetValue<bool>() ?? true, D("glow", 1.0),
+			a["island"]?.GetValue<bool>() ?? false, D("spread", 2200.0), (int)D("floating", 10.0));
 		double D(string k, double d)
 		{
 			return a[k]?.GetValue<double>() ?? d;
