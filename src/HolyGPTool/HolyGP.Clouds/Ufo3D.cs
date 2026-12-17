@@ -24,7 +24,7 @@ namespace HolyGP.Clouds;
 /// </summary>
 internal static class Ufo3D
 {
-	public record Options(int Count = 6, double Size = 160.0, double Low = 450.0, double High = 800.0, int Seed = 5, double Spread = 3200.0, bool Beam = true);
+	public record Options(int Count = 6, double Size = 160.0, double Low = 450.0, double High = 800.0, int Seed = 5, double Spread = 3200.0, bool Beam = true, bool AllHours = true);
 
 	// Where the parts sit in one 512 × 256 picture, in pixels (www/ufos.js uses the same numbers).
 	private const double TopX = 124, TopY = 128, BottomX = 372, BottomY = 128, DiscR = 116;
@@ -134,6 +134,12 @@ internal static class Ufo3D
 			BlockClouds.Mesh mesh = Build(o);
 			BlockClouds.PutModel(text, mesh);
 			int placed = Place(text, Places(o));
+			// The pack's models only show from 8 pm to 6 am; this turns every hour on, and fits the
+			// saucer model's box to the saucer.
+			SkyTypes.Fix(text, o.AllHours, new Dictionary<uint, (Vector3, Vector3)>
+			{
+				[JenkHash.GenHash("aurora3_bc")] = (new Vector3(mesh.Verts.Min(v => v.X), mesh.Verts.Min(v => v.Y), mesh.Verts.Min(v => v.Z)), new Vector3(mesh.Verts.Max(v => v.X), mesh.Verts.Max(v => v.Y), mesh.Verts.Max(v => v.Z))),
+			});
 			List<string> problems = CloudRpf.Verify(text);
 			if (problems != null && problems.Count > 0)
 			{
@@ -246,7 +252,7 @@ internal static class Ufo3D
 
 	public static Options Read(JsonObject a)
 	{
-		return new Options((int)D("count", 6.0), D("size", 160.0), D("low", 450.0), D("high", 800.0), (int)D("seed", 5.0), D("spread", 3200.0), a["beam"]?.GetValue<bool>() ?? true);
+		return new Options((int)D("count", 6.0), D("size", 160.0), D("low", 450.0), D("high", 800.0), (int)D("seed", 5.0), D("spread", 3200.0), a["beam"]?.GetValue<bool>() ?? true, a["allHours"]?.GetValue<bool>() ?? true);
 		double D(string k, double d)
 		{
 			return a[k]?.GetValue<double>() ?? d;
