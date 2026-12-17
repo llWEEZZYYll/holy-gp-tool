@@ -45,7 +45,7 @@ internal static class DragonScene
 		double X = -300.0, double Y = -700.0, double Height = 0.0,
 		double Length = 340.0, double Flight = 900.0, double Tallest = 1100.0,
 		int Pillars = 12, int Seed = 3, double Loop = 10.0, bool Beams = true, bool AllHours = true,
-		double Glow = 1.0, bool Island = false, double Spread = 2200.0, int Floating = 3, bool Dragon = false);
+		double Glow = 1.0, bool Island = false, double Spread = 2200.0, int Floating = 0, bool Dragon = false);
 
 	public record struct Vert(float X, float Y, float Z, float Nx, float Ny, float Nz, float U, float V);
 

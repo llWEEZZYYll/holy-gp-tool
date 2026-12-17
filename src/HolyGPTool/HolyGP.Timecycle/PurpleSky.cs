@@ -5,6 +5,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using CodeWalker.GameFiles;
+using System.Text;
 
 namespace HolyGP.Timecycle;
 
@@ -248,6 +250,100 @@ internal static class PurpleSky
 			else note = "GTA V wasn't found, so an invisible snowflake couldn't be added.";
 		}
 		return new FiveMResult(app, weathers, copied, effects, pictures, added, note);
+	}
+
+	public record PurpleResult(string Folder, List<string> Files, List<string> InMods, bool CopiedGame, int Changed, string? Note);
+
+	/// <summary>
+	/// One-click purple for FiveM itself (FiveM.app), no pack needed: every timecycle file in
+	/// FiveM.app\citizen\common\data\timecycle and every timecycle file inside an archive in FiveM.app\mods
+	/// goes purple. With no timecycle files anywhere, the game's are copied into the citizen folder
+	/// first (needs GTA V found). Each file or archive changed is backed up first.
+	/// </summary>
+	public static PurpleResult PurpleFiveM(string? gta, Options? options = null)
+	{
+		Options o = (options ?? new Options()) with { NoSnow = false };
+		string app = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FiveM", "FiveM.app");
+		if (!Directory.Exists(app)) throw new DirectoryNotFoundException("Couldn't find FiveM on this PC (" + app + ").");
+		string dir = Path.Combine(app, "citizen", "common", "data", "timecycle");
+		var files = new List<string>();
+		var inMods = new List<string>();
+		int changed = 0;
+		string? note = null;
+		bool copied = false;
+
+		foreach (string rpf in Directory.Exists(Path.Combine(app, "mods")) ? Directory.GetFiles(Path.Combine(app, "mods"), "*.rpf").OrderBy(x => x, StringComparer.OrdinalIgnoreCase) : Enumerable.Empty<string>())
+		{
+			try
+			{
+				var hits = CloudRpf.Files(CloudRpf.Scan(rpf)).Where(e => e.NameLower.EndsWith(".xml") && (e.NameLower.StartsWith("w_") || e.NameLower.Contains("timecycle")))
+					.Select(e => e.Path).ToList();
+				var made = new List<(string Path, byte[] Data)>();
+				foreach (string path in hits)
+				{
+					RpfFileEntry e = CloudRpf.Files(CloudRpf.Scan(rpf)).First(x => x.Path == path);
+					byte[] raw = e.File.ExtractFile(e);
+					if (raw == null || !Encoding.UTF8.GetString(raw, 0, Math.Min(raw.Length, 2048)).Contains("<timecycle_keyframe_data")) continue;
+					string tmp = Path.Combine(Path.GetTempPath(), "holy-purple-" + Guid.NewGuid().ToString("N") + ".xml");
+					try
+					{
+						File.WriteAllBytes(tmp, raw);
+						TimecycleDoc doc = TimecycleDoc.Load(tmp);
+						int n = Apply(doc, o);
+						if (n == 0) continue;
+						doc.Save();
+						made.Add((path, File.ReadAllBytes(tmp)));
+						changed += n;
+					}
+					finally { try { File.Delete(tmp); } catch { } }
+				}
+				if (made.Count == 0) continue;
+				Backups.Keep(rpf);
+				CloudRpf.Guarded(rpf, () =>
+				{
+					foreach (var (path, data) in made)
+					{
+						RpfFileEntry e = CloudRpf.Files(CloudRpf.Scan(rpf)).First(x => x.Path == path);
+						RpfFile.CreateFile(e.Parent, e.Name, data);
+					}
+				});
+				inMods.Add(Path.GetFileName(rpf) + " (" + made.Count + " file" + (made.Count == 1 ? "" : "s") + ")");
+			}
+			catch (Exception ex)
+			{
+				inMods.Add(Path.GetFileName(rpf) + " (couldn't change it: " + ex.Message + ")");
+			}
+		}
+
+		bool Loose() => Directory.Exists(dir) && Directory.GetFiles(dir, "*.xml").Any(f => File.ReadAllText(f).Contains("<timecycle_keyframe_data"));
+		if (!Loose() && inMods.Count == 0)
+		{
+			gta ??= GameDefaults.FindGta();
+			if (gta != null && GameDefaults.IsGta(gta))
+			{
+				Directory.CreateDirectory(dir);
+				foreach (var kv in GameDefaults.WeatherFiles(gta))
+					if (Encoding.UTF8.GetString(kv.Value, 0, Math.Min(kv.Value.Length, 2048)).Contains("<timecycle_keyframe_data"))
+						File.WriteAllBytes(Path.Combine(dir, kv.Key), kv.Value);
+				copied = true;
+			}
+			else note = "No timecycle found in FiveM and GTA V wasn't found to copy the game's.";
+		}
+		if (Directory.Exists(dir))
+		{
+			foreach (string f in Directory.GetFiles(dir, "*.xml").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+			{
+				if (!File.ReadAllText(f).Contains("<timecycle_keyframe_data")) continue;
+				TimecycleDoc doc = TimecycleDoc.Load(f);
+				int n = Apply(doc, o);
+				if (n == 0) continue;
+				Backups.Keep(f);
+				doc.Save();
+				changed += n;
+				files.Add(Path.GetFileName(f));
+			}
+		}
+		return new PurpleResult(app, files, inMods, copied, changed, note);
 	}
 
 	private static bool Same(string a, string b) =>
