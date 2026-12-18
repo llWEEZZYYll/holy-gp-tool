@@ -31,7 +31,8 @@ internal static class GenjutsuScene
 		double X = -300.0, double Y = -700.0, double Height = 0.0,
 		int Crosses = 0, double Tallest = 520.0, double Spread = 2000.0,
 		double MoonSize = 1600.0, double MoonHeight = 4200.0, double MoonDistance = 10000.0, double MoonAngle = 70.0,
-		bool Vortex = false, int Crows = 0, int Seed = 5, bool AllHours = true, double Glow = 2.5, bool Eye = true);
+		bool Vortex = false, int Crows = 0, int Seed = 5, bool AllHours = true, double Glow = 2.5, bool Eye = true,
+		bool Spin = true, bool Change = true, double Loop = 8.0);
 
 	private static readonly RectangleF Moon = new(0, 0, 256, 256);
 	private static readonly RectangleF Wood = new(256, 0, 64, 256);
@@ -45,6 +46,24 @@ internal static class GenjutsuScene
 	private static readonly RectangleF Iris = Moon;
 	private static RectangleF Swatch(int i) => new(480 + i % 2 * 16, 128 + i / 2 * 16, 16, 16);
 	private const int SBlack = 0, SRim = 1, SRing = 2;
+	/// <summary>How many pictures the pack's flipbook has: one copy of the moving marks for each.</summary>
+	public const int Frames = 64;
+	/// <summary>Copy k's swatch: 8 × 16 at (256 + (k % 8) * 8, (k / 8) * 16); only picture k paints it.</summary>
+	private static RectangleF FrameSwatch(int k) => new(256 + k % 8 * 8, k / 8 * 16, 8, 16);
+	private static (double, double)[] Small(RectangleF r)
+		=> new[] { (r.X + 3.0, r.Y + 10.0), (r.X + 5.0, r.Y + 10.0), (r.X + 5.0, r.Y + 6.0), (r.X + 3.0, r.Y + 6.0) };
+	/// <summary>
+	/// How far copy k is from the commas (0) to the pinwheel (1): commas for the first 24 pictures,
+	/// changing over 8, pinwheel for 24, changing back over 8.
+	/// </summary>
+	public static float Morph(int k)
+	{
+		static float Ease(float x) { x = Math.Clamp(x, 0f, 1f); return x * x * (3 - 2 * x); }
+		if (k < 24) return 0f;
+		if (k < 32) return Ease((k - 23) / 8f);
+		if (k < 56) return 1f;
+		return 1f - Ease((k - 55) / 8f);
+	}
 	/// <summary>A tiny square in the middle of a swatch: the face takes that one colour.</summary>
 	private static (double, double)[] Flat(RectangleF r)
 		=> new[] { (r.X + 6.0, r.Y + 10.0), (r.X + 10.0, r.Y + 10.0), (r.X + 10.0, r.Y + 6.0), (r.X + 6.0, r.Y + 6.0) };
@@ -170,7 +189,7 @@ internal static class GenjutsuScene
 	/// city than the one under it): a red iris, a dark rim, a thin dark ring with three comma-shaped
 	/// marks on it, and a black pupil. Shapes, not a picture, so the edges stay clean.
 	/// </summary>
-	private static void BuildEye(Geo g, Vector3 m, Vector3 n, Vector3 right, Vector3 up, float R)
+	private static void BuildEye(Geo g, Vector3 m, Vector3 n, Vector3 right, Vector3 up, float R, bool spin, bool change)
 	{
 		const int seg = 120;
 		int layer = 0;
@@ -201,6 +220,52 @@ internal static class GenjutsuScene
 				Quad(g, At(i0.Item1, i0.Item2, l), At(i1.Item1, i1.Item2, l), At(o1.Item1, o1.Item2, l), At(o0.Item1, o0.Item2, l), flat, true);
 			}
 		}
+		// One set of three marks. sh = 0: commas (a round head on the ring, a tail sweeping round
+		// behind it); sh = 1: a pinwheel (three broad curved blades sweeping out from the pupil).
+		// In between, the heads shrink into the middle and the tails stretch into blades.
+		void Marks(float trk, float head, float turn, float sh, int hseg, int l, (double, double)[] paint)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				float a = MathF.PI / 2 + k * MathF.PI * 2 / 3 + turn;
+				float hr = head * (1 - sh);
+				if (hr > R * 0.004f)
+				{
+					var hc = Pol(trk + (R * 0.17f - trk) * sh, a);
+					for (int i = 0; i < hseg; i++)
+					{
+						float a0 = i * MathF.PI * 2 / hseg, a1 = (i + 1) * MathF.PI * 2 / hseg;
+						var p0 = Pol(hr, a0); var p1 = Pol(hr, a1);
+						Tri(l, hc, (hc.Item1 + p0.Item1, hc.Item2 + p0.Item2), (hc.Item1 + p1.Item1, hc.Item2 + p1.Item2), paint);
+					}
+				}
+				int steps = hseg == seg ? 22 : 16;
+				(float X, float Y)? pl = null, pr = null;
+				for (int i = 0; i <= steps; i++)
+				{
+					float t = i / (float)steps;
+					// The comma's tail.
+					float angT = a + t * 1.1f;
+					float outT = trk + head * (1f - 0.2f * t * t);
+					float inT = trk - head + head * 1.8f * MathF.Pow(t, 0.65f);
+					// The pinwheel's blade: from the pupil out to near the rim, curving round.
+					float mid = R * 0.17f + R * 0.72f * t;
+					float hw = R * 0.16f * MathF.Pow(1 - t, 0.9f) + R * 0.1f * MathF.Sin(MathF.PI * t);
+					float angB = a + 1.75f * MathF.Pow(t, 1.15f);
+					float ang = angT + (angB - angT) * sh;
+					float rOut = outT + (mid + hw - outT) * sh;
+					float rIn = inT + (Math.Max(R * 0.1f, mid - hw) - inT) * sh;
+					var o = Pol(rOut, ang); var n2 = Pol(rIn, ang);
+					(float X, float Y) lp = (o.Item1, o.Item2);
+					(float X, float Y) rp = (n2.Item1, n2.Item2);
+					if (pl != null)
+					{
+						Quad(g, At(pr!.Value.X, pr.Value.Y, l), At(rp.X, rp.Y, l), At(lp.X, lp.Y, l), At(pl.Value.X, pl.Value.Y, l), paint, true);
+					}
+					pl = lp; pr = rp;
+				}
+			}
+		}
 		var black = Flat(Swatch(SBlack));
 		// The iris: a smooth red blend.
 		Disc2((0, 0), R, layer++, null);
@@ -210,32 +275,17 @@ internal static class GenjutsuScene
 		// The ring the marks sit on.
 		float track = R * 0.6f;
 		Ring(track - R * 0.012f, track + R * 0.012f, layer++, Flat(Swatch(SRing)));
-		// Three comma-shaped marks: a round head on the ring and a tail sweeping round behind it.
-		float head = R * 0.125f;
-		for (int k = 0; k < 3; k++)
+		// The marks. Still: three commas on the ring. Spinning / changing: 64 copies, copy k for
+		// flipbook picture k (only its own swatch is painted in that picture), each turned a little
+		// further round and, if it changes, part of the way between the commas and the pinwheel.
+		bool moving = spin || change;
+		int copies = moving ? Frames : 1;
+		for (int k = 0; k < copies; k++)
 		{
-			float a = MathF.PI / 2 + k * MathF.PI * 2 / 3;
-			var hc = Pol(track, a);
-			Disc2(hc, head, layer, black);
-			const int steps = 22;
-			(float X, float Y)? pl = null, pr = null;
-			for (int i = 0; i <= steps; i++)
-			{
-				float t = i / (float)steps;
-				float ang = a + t * 1.1f;                                   // round the ring, behind the head
-				// It leaves the head at the head's full width and narrows to a point on the outside of
-				// the ring: the outer edge eases in a little, the inner edge sweeps up to meet it.
-				float rOut = track + head * (1f - 0.2f * t * t);
-				float rIn = track - head + head * 1.8f * MathF.Pow(t, 0.65f);
-				var o = Pol(rOut, ang); var n2 = Pol(rIn, ang);
-				(float X, float Y) l = (o.Item1, o.Item2);
-				(float X, float Y) r = (n2.Item1, n2.Item2);
-				if (pl != null)
-				{
-					Quad(g, At(pr!.Value.X, pr.Value.Y, layer), At(r.X, r.Y, layer), At(l.X, l.Y, layer), At(pl.Value.X, pl.Value.Y, layer), black, true);
-				}
-				pl = l; pr = r;
-			}
+			float turn = spin ? -k * (MathF.PI * 4 / 3) / Frames : 0f;     // two thirds of a turn per loop, clockwise (the marks repeat every third)
+			float sh = change ? Morph(k) : 0f;
+			var paint = moving ? Small(FrameSwatch(k)) : black;
+			Marks(track, R * 0.125f, turn, sh, moving ? 28 : seg, layer, paint);
 		}
 		layer++;
 		// The pupil.
@@ -270,7 +320,7 @@ internal static class GenjutsuScene
 		}
 		if (o.Eye)
 		{
-			BuildEye(solid, m, n, right, up, R);
+			BuildEye(solid, m, n, right, up, R, o.Spin, o.Change);
 		}
 		else
 		{
@@ -324,6 +374,10 @@ internal static class GenjutsuScene
 				[JenkHash.GenHash(SolidModel)] = (min, max),
 				[JenkHash.GenHash(GlowModel)] = (min, max),
 			});
+			if (o.Eye && (o.Spin || o.Change))
+			{
+				SkyTypes.SetLoop(text, Math.Clamp(o.Loop, 2.0, 60.0));
+			}
 			Place(text, new Vector3((float)o.X, (float)o.Y, (float)o.Height), min, max);
 			List<string> problems = CloudRpf.Verify(text);
 			if (problems != null && problems.Count > 0)
@@ -361,7 +415,8 @@ internal static class GenjutsuScene
 		var d = new Options();
 		return new Options(D("x", d.X), D("y", d.Y), D("height", d.Height), (int)D("crosses", d.Crosses), D("tallest", d.Tallest), D("spread", d.Spread),
 			D("moonSize", d.MoonSize), D("moonHeight", d.MoonHeight), D("moonDistance", d.MoonDistance), D("moonAngle", d.MoonAngle),
-			a["vortex"]?.GetValue<bool>() ?? d.Vortex, (int)D("crows", d.Crows), (int)D("seed", d.Seed), a["allHours"]?.GetValue<bool>() ?? d.AllHours, D("glow", d.Glow), a["eye"]?.GetValue<bool>() ?? d.Eye);
+			a["vortex"]?.GetValue<bool>() ?? d.Vortex, (int)D("crows", d.Crows), (int)D("seed", d.Seed), a["allHours"]?.GetValue<bool>() ?? d.AllHours, D("glow", d.Glow), a["eye"]?.GetValue<bool>() ?? d.Eye,
+			a["spin"]?.GetValue<bool>() ?? d.Spin, a["change"]?.GetValue<bool>() ?? d.Change, D("loop", d.Loop));
 		double D(string k, double def) => a[k]?.GetValue<double>() ?? def;
 	}
 }

@@ -54,12 +54,14 @@ internal static class Ufos
 			{
 				if (!hasEnds || IsEnd(t))
 				{
-					doc.Replace(t.Name, endsPng, TextureDoc.ImportFormat.SameAsOriginal, matchSize: true);
+					// A smaller (power-of-two) picture is kept as it is: an empty one needs no room.
+					doc.Replace(t.Name, endsPng, TextureDoc.ImportFormat.SameAsOriginal, matchSize: false);
 					ufoSheets++;
 				}
 				else if (main != null)
 				{
-					doc.Replace(t.Name, mainPng, TextureDoc.ImportFormat.SameAsOriginal, matchSize: true);
+					// A bigger picture (twice the size: sharper pictures in the same places) is kept as it is.
+					doc.Replace(t.Name, mainPng, TextureDoc.ImportFormat.SameAsOriginal, matchSize: false);
 					cleared++;
 				}
 			}

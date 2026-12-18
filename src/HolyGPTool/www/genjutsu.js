@@ -17,7 +17,9 @@ const gj = {
     moon: "#ff2a1a", cloth: "#1c0606", band: "#9e0f0f", wood: "#2a1912", vortex: "#5a0606",
     crosses: 0, tallest: 520, spread: 2000, moonSize: 1600, moonHeight: 4200, moonDistance: 10000, moonAngle: 70,
     vortexOn: false, crows: 0, seed: 5, allHours: true, nightGlow: 2.5, x: -300, y: -700, height: 0, eye: true,
-  }, store.get("genjutsu.o2", {})),
+    spin: true, change: true, loop: 8, big: true,
+  }, store.get("genjutsu.o3", {})),
+  frame: 0, last: 0, pixels: null,
   busy: "", root: null, raf: 0,
   cell: null, sheet: null,
   mesh: null, meshKey: "", spin: -1.9, tilt: 0.12, zoom: 1, drag: null, dirty: true,
@@ -186,10 +188,11 @@ function gjIris(x, [X, Y, W], o) {
 }
 
 /** One 512 × 256 picture. */
-function gjCell() {
+function gjCell(sc = 1) {
   const cv = document.createElement("canvas");
-  cv.width = 512; cv.height = 256;
+  cv.width = 512 * sc; cv.height = 256 * sc;
   const x = cv.getContext("2d"), o = gj.o;
+  x.scale(sc, sc);
   if (o.eye) gjIris(x, GJ.moon, o); else gjMoon(x, GJ.moon, o);
   const sw = (i, col) => { const [sx, sy, sw2, sh] = GJ.swatch(i); x.fillStyle = col; x.fillRect(sx, sy, sw2, sh); };
   sw(0, "rgba(4,0,0,1)"); sw(1, gjCol(o.moon, 0.45)); sw(2, "rgba(30,0,0,1)");
@@ -203,13 +206,30 @@ function gjCell() {
 }
 
 /** The whole flipbook: the same picture 64 times. */
+/** True when the eye's marks move: then each picture paints only its own copy's swatch. */
+const gjMoving = () => gj.o.eye && (gj.o.spin || gj.o.change);
+
+/** How much bigger than the pack's own picture the sheet is painted (2: 8192 × 4096, every picture twice as sharp). */
+const gjScale = () => (gj.o.big ? 2 : 1);
+
+/** The whole flipbook: the same picture 64 times; when the marks move, picture f paints swatch f only. */
 function gjSheet() {
-  gj.cell = gjCell();
+  const sc = gjScale();
+  gj.cell = gjCell(sc);
   const cv = document.createElement("canvas");
-  cv.width = 4096; cv.height = 2048;
+  cv.width = 4096 * sc; cv.height = 2048 * sc;
   const x = cv.getContext("2d");
-  for (let f = 0; f < 64; f++) x.drawImage(gj.cell, (f % 8) * 512, Math.floor(f / 8) * 256);
+  for (let f = 0; f < 64; f++) {
+    const ox = (f % 8) * 512 * sc, oy = Math.floor(f / 8) * 256 * sc;
+    x.drawImage(gj.cell, ox, oy);
+    if (gjMoving()) {
+      x.clearRect(ox + 256 * sc, oy, 64 * sc, 128 * sc);
+      x.fillStyle = "rgba(4,0,0,1)";
+      x.fillRect(ox + (256 + (f % 8) * 8) * sc, oy + Math.floor(f / 8) * 16 * sc, 8 * sc, 16 * sc);
+    }
+  }
   gj.sheet = cv;
+  gj.pixels = null;
   gj.dirty = true;
   return cv;
 }
@@ -217,7 +237,8 @@ function gjSheet() {
 function gjArgs() {
   const o = gj.o;
   return { x: o.x, y: o.y, height: o.height, crosses: o.crosses, tallest: o.tallest, spread: o.spread, moonSize: o.moonSize, moonHeight: o.moonHeight,
-    moonDistance: o.moonDistance, moonAngle: o.moonAngle, vortex: o.vortexOn, crows: o.crows, seed: o.seed, allHours: o.allHours, glow: o.nightGlow, eye: o.eye };
+    moonDistance: o.moonDistance, moonAngle: o.moonAngle, vortex: o.vortexOn, crows: o.crows, seed: o.seed, allHours: o.allHours, glow: o.nightGlow, eye: o.eye,
+    spin: o.spin, change: o.change, loop: o.loop };
 }
 
 // ---------------------------------------------------------------- the 3D preview
@@ -237,7 +258,17 @@ function gjRender3d(cv, cam) {
   const g = x.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, "#2a0303"); g.addColorStop(0.55, "#7a0b08"); g.addColorStop(0.8, "#c3241a"); g.addColorStop(1, "#3a0505");
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  const m = gj.mesh, cell = gj.cell;
+  const m = gj.mesh, sheet = gj.sheet, sc = gjScale(), f = cam.frame || 0;
+  const fx0 = (f % 8) * 512 * sc, fy0 = Math.floor(f / 8) * 256 * sc;
+  if (!gj.pixels && gj.cell) gj.pixels = { d: gj.cell.getContext("2d").getImageData(0, 0, gj.cell.width, gj.cell.height).data, w: gj.cell.width };
+  // Whether a point of the picture is painted in this picture of the flipbook: in the block of the
+  // marks' copies only copy f's swatch is; elsewhere, wherever the picture isn't see-through.
+  const seen = (u, vv) => {
+    if (gjMoving() && u >= 256 && u < 320 && vv < 128) return Math.floor((u - 256) / 8) + Math.floor(vv / 16) * 8 === f;
+    const P = gj.pixels; if (!P) return true;
+    return P.d[(Math.floor(vv * sc) * P.w + Math.floor(u * sc)) * 4 + 3] > 8;
+  };
+  const cell = sheet;
   if (!m || !cell) return;
   // The eye: in the city, a little above the roofs, looking out round it.
   const ex = -Math.cos(cam.spin) * 600, ey = -Math.sin(cam.spin) * 600, ez = 180;
@@ -264,6 +295,7 @@ function gjRender3d(cv, cam) {
       const cross = (sx[b] - sx[a]) * (sy[c] - sy[a]) - (sx[c] - sx[a]) * (sy[b] - sy[a]);
       if (cross >= 0) continue;
       const tu = (i) => (v[i * 6 + 3] / 0.125) * 512, tv = (i) => ((v[i * 6 + 4] + 1) / 0.125) * 256;
+      if (!seen((tu(a) + tu(b) + tu(c)) / 3, (tv(a) + tv(b) + tv(c)) / 3)) continue;
       tris.push([sz[a] + sz[b] + sz[c], add, sx[a], sy[a], sx[b], sy[b], sx[c], sy[c], tu(a), tv(a), tu(b), tv(b), tu(c), tv(c)]);
     }
   }
@@ -280,17 +312,18 @@ function gjRender3d(cv, cam) {
     // Grow the clip a hair so neighbouring triangles meet.
     x.lineWidth = 1; x.clip();
     x.setTransform(a, b, c, e, x0 - a * u0 - c * v0, y0 - b * u0 - e * v0);
-    x.drawImage(cell, 0, 0);
+    x.drawImage(cell, fx0, fy0, 512 * sc, 256 * sc, 0, 0, 512, 256);
     x.restore();
   }
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.globalCompositeOperation = "source-over";
 }
 
-function gjDraw() {
+function gjDraw(now) {
   const cv = $("gjPlay");
   if (!cv || !cv.isConnected || current !== "genjutsu") { gj.raf = 0; return; }
-  if (gj.dirty) { gj.dirty = false; gjRender3d(cv, { spin: gj.spin, tilt: gj.tilt, zoom: gj.zoom }); }
+  if (gjMoving() && now - gj.last > 1000 * gj.o.loop / 64) { gj.frame = (gj.frame + 1) % 64; gj.last = now; gj.dirty = true; }
+  if (gj.dirty) { gj.dirty = false; gjRender3d(cv, { spin: gj.spin, tilt: gj.tilt, zoom: gj.zoom, frame: gjMoving() ? gj.frame : 0 }); }
   gj.raf = requestAnimationFrame(gjDraw);
 }
 
@@ -305,7 +338,8 @@ async function gjUse(path) {
 
 function gjImage() { return (gj.sheet || gjSheet()).toDataURL("image/png"); }
 
-function gjBlank() { const cv = document.createElement("canvas"); cv.width = 4096; cv.height = 2048; return cv.toDataURL("image/png"); }
+/** The curtain ends show nothing: a small empty picture keeps the pack light. */
+function gjBlank() { const cv = document.createElement("canvas"); cv.width = 64; cv.height = 32; return cv.toDataURL("image/png"); }
 
 function gjDone(res, verb) {
   toast(`${verb} ${fileName(res.rpf)}: the red moon, ${res.crosses} crosses and ${res.crows} crows over Los Santos${res.allHours ? ", day and night" : ""}.`);
@@ -344,7 +378,7 @@ function gjRender() {
   if (!root) return;
   let timer = 0;
   const changed = (shape) => {
-    store.set("genjutsu.o2", gj.o);
+    store.set("genjutsu.o3", gj.o);
     gjSheet();
     if (shape) { clearTimeout(timer); timer = setTimeout(gjLoadMesh, 250); }
   };
@@ -393,6 +427,10 @@ function gjRender() {
         slider("Moon distance", "moonDistance", 3000, 15000, 250, km, "How far from the city the moon is"),
         slider("Moon direction", "moonAngle", 0, 359, 1, (v) => v + "°", "0° east, 90° north (towards Vinewood), 180° west, 270° south (towards the sea)"),
         tick("Eye moon: a black ring with three marks and a pupil (off: a cracked blood moon)", "eye", true),
+        tick("The marks spin", "spin", true),
+        tick("The marks change into a three-bladed pinwheel and back", "change", true),
+        slider("One cycle takes", "loop", 3, 30, 1, (v) => v + " s", "How long one full spin-and-change takes (the pack plays its flipbook at this speed)", false),
+        tick("Big sharp picture (8192 × 4096, twice the pack's size)", "big", false),
         tick("Dark cloud swirling round the moon", "vortexOn", true),
         slider("Crosses", "crosses", 0, 30, 1, String, "How many crosses with banners stand round the city (0: none)"),
         slider("Tallest cross", "tallest", 100, 1200, 10, m),
