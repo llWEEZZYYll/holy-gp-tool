@@ -206,7 +206,66 @@ function gjCell(sc = 1) {
 }
 
 /** The whole flipbook: the same picture 64 times. */
-/** True when the eye's marks move: then each picture paints only its own copy's swatch. */
+/** How far picture f is from the commas (0) to the pinwheel (1); GenjutsuScene.Morph has the same numbers. */
+function gjMorph(f) {
+  const ease = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+  if (f < 24) return 0;
+  if (f < 32) return ease((f - 23) / 8);
+  if (f < 56) return 1;
+  return 1 - ease((f - 55) / 8);
+}
+
+/**
+ * The moving eye in picture f: the red iris with the rim darkened, and the ring, the pupil, the edge
+ * and the three marks cut out (see-through). It shines from the pack's added-light model over a
+ * black disc, so what is cut out shows black. The marks turn two thirds of a circle per loop (they
+ * repeat every third, so the loop is seamless) and change from commas to a pinwheel and back.
+ */
+function gjEyeFrame(x, [X, Y, W], f, o) {
+  const cx = X + W / 2, cy = Y + W / 2, Rp = W / 2 - 2;
+  const P = (r, a) => [cx + Math.cos(a) * r * Rp, cy - Math.sin(a) * r * Rp];
+  x.save();
+  x.beginPath(); x.rect(X, Y, W, W); x.clip();
+  x.clearRect(X, Y, W, W);
+  x.save(); x.beginPath(); x.arc(cx, cy, Rp, 0, Math.PI * 2); x.clip();
+  gjIris(x, [X, Y, W], o);
+  // The rim: darker towards the edge.
+  const rim = x.createRadialGradient(cx, cy, Rp * 0.86, cx, cy, Rp);
+  rim.addColorStop(0, "rgba(0,0,0,0)"); rim.addColorStop(0.35, "rgba(0,0,0,0.45)"); rim.addColorStop(1, "rgba(0,0,0,0.6)");
+  x.fillStyle = rim; x.fillRect(X, Y, W, W);
+  x.restore();
+  x.globalCompositeOperation = "destination-out";
+  x.fillStyle = "#000"; x.strokeStyle = "#000";
+  // The edge, the ring and the pupil.
+  x.lineWidth = Rp * 0.03; x.beginPath(); x.arc(cx, cy, Rp * 0.99, 0, Math.PI * 2); x.stroke();
+  const track = 0.6, head = 0.125;
+  const sh = o.change ? gjMorph(f) : 0;
+  x.lineWidth = Rp * 0.024 * (1 - sh * 0.5); x.beginPath(); x.arc(cx, cy, Rp * track, 0, Math.PI * 2); x.stroke();
+  x.beginPath(); x.arc(cx, cy, Rp * 0.17, 0, Math.PI * 2); x.fill();
+  // The marks.
+  const turn = o.spin ? -f * (Math.PI * 4 / 3) / 64 : 0;
+  for (let k = 0; k < 3; k++) {
+    const a = Math.PI / 2 + k * Math.PI * 2 / 3 + turn;
+    const hr = head * (1 - sh);
+    if (hr > 0.004) { const [hx, hy] = P(track + (0.17 - track) * sh, a); x.beginPath(); x.arc(hx, hy, hr * Rp, 0, Math.PI * 2); x.fill(); }
+    const outer = [], inner = [];
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48;
+      const angT = a + t * 1.1, outT = track + head * (1 - 0.2 * t * t), inT = track - head + head * 1.8 * Math.pow(t, 0.65);
+      const mid = 0.17 + 0.72 * t, hw = 0.16 * Math.pow(1 - t, 0.9) + 0.1 * Math.sin(Math.PI * t), angB = a + 1.75 * Math.pow(t, 1.15);
+      const ang = angT + (angB - angT) * sh;
+      outer.push(P(outT + (mid + hw - outT) * sh, ang));
+      inner.push(P(inT + (Math.max(0.1, mid - hw) - inT) * sh, ang));
+    }
+    x.beginPath(); x.moveTo(...outer[0]);
+    for (const p of outer) x.lineTo(...p);
+    for (const p of inner.reverse()) x.lineTo(...p);
+    x.closePath(); x.fill();
+  }
+  x.restore();
+}
+
+/** True when the eye's marks move: then each picture paints the eye a step further on. */
 const gjMoving = () => gj.o.eye && (gj.o.spin || gj.o.change);
 
 /** How much bigger than the pack's own picture the sheet is painted (2: 8192 × 4096, every picture twice as sharp). */
@@ -223,9 +282,9 @@ function gjSheet() {
     const ox = (f % 8) * 512 * sc, oy = Math.floor(f / 8) * 256 * sc;
     x.drawImage(gj.cell, ox, oy);
     if (gjMoving()) {
-      x.clearRect(ox + 256 * sc, oy, 64 * sc, 128 * sc);
-      x.fillStyle = "rgba(4,0,0,1)";
-      x.fillRect(ox + (256 + (f % 8) * 8) * sc, oy + Math.floor(f / 8) * 16 * sc, 8 * sc, 16 * sc);
+      x.save(); x.translate(ox, oy); x.scale(sc, sc);
+      gjEyeFrame(x, GJ.moon, f, gj.o);
+      x.restore();
     }
   }
   gj.sheet = cv;
@@ -264,7 +323,6 @@ function gjRender3d(cv, cam) {
   // Whether a point of the picture is painted in this picture of the flipbook: in the block of the
   // marks' copies only copy f's swatch is; elsewhere, wherever the picture isn't see-through.
   const seen = (u, vv) => {
-    if (gjMoving() && u >= 256 && u < 320 && vv < 128) return Math.floor((u - 256) / 8) + Math.floor(vv / 16) * 8 === f;
     const P = gj.pixels; if (!P) return true;
     return P.d[(Math.floor(vv * sc) * P.w + Math.floor(u * sc)) * 4 + 3] > 8;
   };

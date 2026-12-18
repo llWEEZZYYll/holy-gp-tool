@@ -46,12 +46,8 @@ internal static class GenjutsuScene
 	private static readonly RectangleF Iris = Moon;
 	private static RectangleF Swatch(int i) => new(480 + i % 2 * 16, 128 + i / 2 * 16, 16, 16);
 	private const int SBlack = 0, SRim = 1, SRing = 2;
-	/// <summary>How many pictures the pack's flipbook has: one copy of the moving marks for each.</summary>
+	/// <summary>How many pictures the pack's flipbook has (genjutsu.js paints the moving eye once in each).</summary>
 	public const int Frames = 64;
-	/// <summary>Copy k's swatch: 8 × 16 at (256 + (k % 8) * 8, (k / 8) * 16); only picture k paints it.</summary>
-	private static RectangleF FrameSwatch(int k) => new(256 + k % 8 * 8, k / 8 * 16, 8, 16);
-	private static (double, double)[] Small(RectangleF r)
-		=> new[] { (r.X + 3.0, r.Y + 10.0), (r.X + 5.0, r.Y + 10.0), (r.X + 5.0, r.Y + 6.0), (r.X + 3.0, r.Y + 6.0) };
 	/// <summary>
 	/// How far copy k is from the commas (0) to the pinwheel (1): commas for the first 24 pictures,
 	/// changing over 8, pinwheel for 24, changing back over 8.
@@ -189,7 +185,7 @@ internal static class GenjutsuScene
 	/// city than the one under it): a red iris, a dark rim, a thin dark ring with three comma-shaped
 	/// marks on it, and a black pupil. Shapes, not a picture, so the edges stay clean.
 	/// </summary>
-	private static void BuildEye(Geo g, Vector3 m, Vector3 n, Vector3 right, Vector3 up, float R, bool spin, bool change)
+	private static void BuildEye(Geo g, Vector3 m, Vector3 n, Vector3 right, Vector3 up, float R, bool spin, bool change, Geo? glow = null)
 	{
 		const int seg = 120;
 		int layer = 0;
@@ -267,6 +263,21 @@ internal static class GenjutsuScene
 			}
 		}
 		var black = Flat(Swatch(SBlack));
+		if (spin || change)
+		{
+			// Moving: only the pack's added-light model (aurora3_bc) plays the flipbook; the see-through
+			// one keeps its first picture. So the eye is a black disc here, and the red iris - painted
+			// for each flipbook picture with the marks, ring and pupil cut out of it, a step further
+			// round and further through its change each time (genjutsu.js) - shines over it from the
+			// added-light model. Where the iris is cut out, the black shows: the marks.
+			Disc2((0, 0), R * 1.004f, layer++, black);
+			if (glow != null)
+			{
+				Vector3 c0 = At(0, 0, layer + 1);
+				Quad(glow, c0 - right * R - up * R, c0 + right * R - up * R, c0 + right * R + up * R, c0 - right * R + up * R, Px(Iris, 0, 0, 1, 1), true);
+			}
+			return;
+		}
 		// The iris: a smooth red blend.
 		Disc2((0, 0), R, layer++, null);
 		// The rim: a deeper red band and a thin black edge.
@@ -275,18 +286,8 @@ internal static class GenjutsuScene
 		// The ring the marks sit on.
 		float track = R * 0.6f;
 		Ring(track - R * 0.012f, track + R * 0.012f, layer++, Flat(Swatch(SRing)));
-		// The marks. Still: three commas on the ring. Spinning / changing: 64 copies, copy k for
-		// flipbook picture k (only its own swatch is painted in that picture), each turned a little
-		// further round and, if it changes, part of the way between the commas and the pinwheel.
-		bool moving = spin || change;
-		int copies = moving ? Frames : 1;
-		for (int k = 0; k < copies; k++)
-		{
-			float turn = spin ? -k * (MathF.PI * 4 / 3) / Frames : 0f;     // two thirds of a turn per loop, clockwise (the marks repeat every third)
-			float sh = change ? Morph(k) : 0f;
-			var paint = moving ? Small(FrameSwatch(k)) : black;
-			Marks(track, R * 0.125f, turn, sh, moving ? 28 : seg, layer, paint);
-		}
+		// The marks: three commas on the ring.
+		Marks(track, R * 0.125f, 0f, 0f, seg, layer, black);
 		layer++;
 		// The pupil.
 		Disc2((0, 0), R * 0.17f, layer++, black);
@@ -320,7 +321,7 @@ internal static class GenjutsuScene
 		}
 		if (o.Eye)
 		{
-			BuildEye(solid, m, n, right, up, R, o.Spin, o.Change);
+			BuildEye(solid, m, n, right, up, R, o.Spin, o.Change, glow);
 		}
 		else
 		{
