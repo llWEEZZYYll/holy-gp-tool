@@ -22,14 +22,21 @@ namespace HolyGP.Timecycle;
 /// </summary>
 internal static class PurpleSky
 {
-	public record Options(double Strength = 1.0, double Night = 1.0, double Light = 0.65, bool NoSnow = true, string? Gta = null);
+	/// <summary>Palette: "purple" (the purple space look) or "red" (the blood-red genjutsu look).</summary>
+	public record Options(double Strength = 1.0, double Night = 1.0, double Light = 0.65, bool NoSnow = true, string? Gta = null, string Palette = "purple");
 
-	private static readonly double[] Zenith = { 0.30, 0.07, 0.78 };
-	private static readonly double[] Horizon = { 0.62, 0.18, 0.98 };
-	private static readonly double[] Clouds = { 0.72, 0.52, 1.0 };
-	private static readonly double[] Fog = { 0.48, 0.24, 0.88 };
-	private static readonly double[] Light = { 0.80, 0.60, 1.0 };
-	private static readonly double[] Grade = { 1.0, 0.82, 1.22 };
+	/// <summary>The colours one look swaps in: sky top, sky horizon, clouds, fog, light, colour grade.</summary>
+	private record Look(double[] Zenith, double[] Horizon, double[] Clouds, double[] Fog, double[] Light, double[] Grade);
+
+	private static readonly Look Purple = new(
+		new[] { 0.30, 0.07, 0.78 }, new[] { 0.62, 0.18, 0.98 }, new[] { 0.72, 0.52, 1.0 },
+		new[] { 0.48, 0.24, 0.88 }, new[] { 0.80, 0.60, 1.0 }, new[] { 1.0, 0.82, 1.22 });
+
+	private static readonly Look Red = new(
+		new[] { 0.55, 0.02, 0.03 }, new[] { 1.0, 0.10, 0.06 }, new[] { 1.0, 0.30, 0.26 },
+		new[] { 0.90, 0.10, 0.08 }, new[] { 1.0, 0.50, 0.45 }, new[] { 1.22, 0.78, 0.78 });
+
+	private static Look LookFor(Options o) => string.Equals(o.Palette, "red", StringComparison.OrdinalIgnoreCase) ? Red : Purple;
 
 	private static readonly string[] Lights = { "light_dir_col", "light_directional_amb_col", "light_natural_amb_down_col", "light_natural_amb_up_col" };
 
@@ -43,6 +50,7 @@ internal static class PurpleSky
 	/// <summary>Turns one timecycle file purple: every cycle, every region. Returns how many values changed.</summary>
 	public static int Apply(TimecycleDoc d, Options o)
 	{
+		var (Zenith, Horizon, Clouds, Fog, Light, Grade) = LookFor(o);
 		double s = Math.Clamp(o.Strength, 0.0, 1.0), night = Math.Clamp(o.Night, 0.0, 2.0), light = Math.Clamp(o.Light, 0.0, 1.0);
 		int changed = 0;
 		foreach (TimecycleDoc.Cycle cycle in d.Cycles)

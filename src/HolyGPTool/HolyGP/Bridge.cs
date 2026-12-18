@@ -558,7 +558,8 @@ internal sealed class Bridge
 			return await Task.Run(() => DayNight.Make(path, Str(a, "gta"), strength, night));
 		};
 		ops["tc.purpleSky"] = async (JsonObject a) => await Task.Run(() => PurpleSky.ApplyPack(Str(a, "path") ?? throw new ArgumentException("No timecycle given."),
-			new PurpleSky.Options((a["strength"]?.GetValue<double>() ?? 100.0) / 100.0, a["night"]?.GetValue<double>() ?? 1.0, (a["light"]?.GetValue<double>() ?? 65.0) / 100.0, a["noSnow"]?.GetValue<bool>() ?? true, Str(a, "gta"))));
+			new PurpleSky.Options((a["strength"]?.GetValue<double>() ?? 100.0) / 100.0, a["night"]?.GetValue<double>() ?? 1.0, (a["light"]?.GetValue<double>() ?? 65.0) / 100.0, a["noSnow"]?.GetValue<bool>() ?? true, Str(a, "gta"), Str(a, "palette") ?? "purple")));
+		ops["tc.paletteFiveM"] = async (JsonObject a) => await Task.Run(() => (object)new { ok = true, result = PurpleSky.PurpleFiveM(Str(a, "gta"), new PurpleSky.Options(Palette: Str(a, "palette") ?? "purple")) });
 		ops["tc.noSnow"] = async (JsonObject a) => await Task.Run(() => (object)new { ok = true, snow = PurpleSky.NoSnow(Str(a, "path") ?? throw new ArgumentException("No timecycle given."), Str(a, "gta")) });
 		ops["snow.remove"] = async (JsonObject a) => await Task.Run(() => Snow.Remove(Str(a, "path") ?? throw new ArgumentException("No timecycle given.")));
 		ops["snow.info"] = (JsonObject a) => Task.FromResult(Snow.Info(Str(a, "path") ?? throw new ArgumentException("No timecycle given.")));
@@ -747,6 +748,9 @@ internal sealed class Bridge
 		ops["dragon.make"] = async (JsonObject a) => await Task.Run(() => DragonScene.Make(Str(a, "src") ?? throw new ArgumentException("No RPF given."), Str(a, "dest") ?? throw new ArgumentException("Nowhere to save given."), Picture(Str(a, "image")), Picture(Str(a, "blank")), DragonScene.Read(a)));
 		ops["dragon.preview"] = async (JsonObject a) => await Task.Run(() => DragonScene.Preview(DragonScene.Read(a)));
 		ops["dragon.install"] = async (JsonObject a) => await Task.Run(() => DragonScene.Install(Str(a, "src") ?? throw new ArgumentException("No RPF given."), Str(a, "name") ?? "holy_dragon", Picture(Str(a, "image")), Picture(Str(a, "blank")), DragonScene.Read(a)));
+		ops["genjutsu.make"] = async (JsonObject a) => await Task.Run(() => GenjutsuScene.Make(Str(a, "src") ?? throw new ArgumentException("No RPF given."), Str(a, "dest") ?? throw new ArgumentException("Nowhere to save given."), Picture(Str(a, "image")), Picture(Str(a, "blank")), GenjutsuScene.Read(a)));
+		ops["genjutsu.preview"] = async (JsonObject a) => await Task.Run(() => GenjutsuScene.Preview(GenjutsuScene.Read(a)));
+		ops["genjutsu.install"] = async (JsonObject a) => await Task.Run(() => GenjutsuScene.Install(Str(a, "src") ?? throw new ArgumentException("No RPF given."), Str(a, "name") ?? "holy_genjutsu", Picture(Str(a, "image")), Picture(Str(a, "blank")), GenjutsuScene.Read(a)));
 		ops["fireworks.make"] = async (JsonObject a) => await Task.Run(() => Fireworks.Make(Str(a, "src") ?? throw new ArgumentException("No RPF given."), Str(a, "dest") ?? throw new ArgumentException("Nowhere to save given."), Picture(Str(a, "image")), Str(a, "spots") ?? "two"));
 		ops["fireworks.install"] = async (JsonObject a) => await Task.Run(() => Fireworks.Install(Str(a, "src") ?? throw new ArgumentException("No RPF given."), Str(a, "name") ?? "holy_fireworks", Picture(Str(a, "image")), Str(a, "spots") ?? "two"));
 		ops["blocks.preview"] = async (JsonObject a) => await Task.Run(() => BlockClouds.Preview(BlockClouds.Read(a)));

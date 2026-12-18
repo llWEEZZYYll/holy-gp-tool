@@ -17,7 +17,12 @@ internal static class Program
 		}
 		if (args.Any(a => a.Equals("--purple", StringComparison.OrdinalIgnoreCase)))
 		{
-			PurpleNow();
+			PurpleNow("purple");
+			return;
+		}
+		if (args.Any(a => a.Equals("--red", StringComparison.OrdinalIgnoreCase)))
+		{
+			PurpleNow("red");
 			return;
 		}
 		Updater.CleanUp();
@@ -25,26 +30,27 @@ internal static class Program
 	}
 
 	/// <summary>"Make Purple.bat": turns FiveM's timecycle purple in one go and says what it did.</summary>
-	private static void PurpleNow()
+	private static void PurpleNow(string palette)
 	{
-		const string title = "Holy GP Tool - Purple sky";
+		string title = palette == "red" ? "Holy GP Tool - Red sky" : "Holy GP Tool - Purple sky";
+		string word = palette == "red" ? "red" : "purple";
 		if (!WaitForFiveM(title)) return;
 		try
 		{
-			var r = HolyGP.Timecycle.PurpleSky.PurpleFiveM(null);
+			var r = HolyGP.Timecycle.PurpleSky.PurpleFiveM(null, new HolyGP.Timecycle.PurpleSky.Options(Palette: palette));
 			var lines = new System.Collections.Generic.List<string>();
 			if (r.CopiedGame) lines.Add("The game's timecycle was added to FiveM (citizen\\common\\data\\timecycle).");
-			if (r.Files.Count > 0) lines.Add($"Made purple: {r.Files.Count} timecycle file(s) in FiveM's citizen folder.");
-			foreach (string m in r.InMods) lines.Add("Made purple in mods\\" + m);
+			if (r.Files.Count > 0) lines.Add($"Made {word}: {r.Files.Count} timecycle file(s) in FiveM's citizen folder.");
+			foreach (string m in r.InMods) lines.Add($"Made {word} in mods\\" + m);
 			if (r.Note != null) lines.Add(r.Note);
-			if (r.Changed == 0 && r.Note == null) lines.Add("Nothing needed changing - it's already purple.");
+			if (r.Changed == 0 && r.Note == null) lines.Add($"Nothing needed changing - it's already {word}.");
 			lines.Add("");
 			lines.Add("Every changed file was backed up first. Start FiveM to see it.");
 			MessageBox.Show(string.Join(Environment.NewLine, lines), title, MessageBoxButtons.OK, r.Note != null ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
 		}
 		catch (Exception ex)
 		{
-			MessageBox.Show("Couldn't make it purple: " + ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+			MessageBox.Show($"Couldn't make it {word}: " + ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
 		}
 	}
 

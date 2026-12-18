@@ -72,12 +72,12 @@ internal static class DragonScene
 
 	private static readonly uint HiddenModel = JenkHash.GenHash("aurora_left");
 
-	private static string ModsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FiveM", "FiveM.app", "mods");
+	internal static string ModsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FiveM", "FiveM.app", "mods");
 
-	private static (float U, float V) Uv(double px, double py) => ((float)(px / 512.0 * 0.125), (float)(-1.0 + py / 256.0 * 0.125));
+	internal static (float U, float V) Uv(double px, double py) => ((float)(px / 512.0 * 0.125), (float)(-1.0 + py / 256.0 * 0.125));
 
 	/// <summary>The four corners of a rectangle of the picture, a couple of pixels in from its edges.</summary>
-	private static (double, double)[] Corners(RectangleF r, double inset = 2)
+	internal static (double, double)[] Corners(RectangleF r, double inset = 2)
 		=> new[] { (r.Left + inset, r.Bottom - inset), (r.Right - inset, r.Bottom - inset), (r.Right - inset, r.Top + inset), (r.Left + inset, r.Top + inset) };
 
 	private static RectangleF Swatch(int s) => new(192 + s % 4 * 16, s / 4 * 16, 16, 16);
@@ -93,7 +93,7 @@ internal static class DragonScene
 
 	// ---------------------------------------------------------------- building blocks
 
-	private static void Quad(Geo g, Vector3 a, Vector3 b, Vector3 c, Vector3 d, (double, double)[] uv, bool twoSided = false)
+	internal static void Quad(Geo g, Vector3 a, Vector3 b, Vector3 c, Vector3 d, (double, double)[] uv, bool twoSided = false)
 	{
 		Vector3 n = Vector3.Cross(b - a, d - a);
 		if (n.LengthSquared() < 1e-8f) n = Vector3.Cross(c - b, a - b);
@@ -117,7 +117,7 @@ internal static class DragonScene
 	/// gives each face its picture from the way it faces. Faces in <paramref name="skip"/> (by their
 	/// outward direction: 0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z) are left out.
 	/// </summary>
-	private static void Box(Geo g, Vector3 c, Vector3 ax, Vector3 ay, Vector3 az, float hx, float hy, float hz, Func<Vector3, (double, double)[]> skin, int skip = 0)
+	internal static void Box(Geo g, Vector3 c, Vector3 ax, Vector3 ay, Vector3 az, float hx, float hy, float hz, Func<Vector3, (double, double)[]> skin, int skip = 0)
 	{
 		Vector3 X = ax * hx, Y = ay * hy, Z = az * hz;
 		// Each face: its outward direction, and two edge directions so the corners wind outward.
@@ -132,7 +132,7 @@ internal static class DragonScene
 	}
 
 	/// <summary>A thin box from p0 to p1.</summary>
-	private static void Bar(Geo g, Vector3 p0, Vector3 p1, float thick, Func<Vector3, (double, double)[]> skin, Vector3? upHint = null)
+	internal static void Bar(Geo g, Vector3 p0, Vector3 p1, float thick, Func<Vector3, (double, double)[]> skin, Vector3? upHint = null)
 	{
 		Vector3 d = p1 - p0;
 		float len = d.Length();
@@ -602,7 +602,7 @@ internal static class DragonScene
 	/// The solid model's shader (emissivenight, see-through): given the flipbook parameters the
 	/// pack's other sky models have, so it plays the flipbook too, and a normal glow at night.
 	/// </summary>
-	private static Func<string, string> SolidShader(Options o) => xml =>
+	internal static Func<string, string> SolidShader(Options o) => xml =>
 	{
 		string glow = F(Math.Clamp(o.Glow, 0.05, 8.0));
 		xml = Regex.Replace(xml, "<Item name=\"emissiveMultiplier\" type=\"Vector\" x=\"[^\"]*\"", "<Item name=\"emissiveMultiplier\" type=\"Vector\" x=\"" + glow + "\"");
@@ -613,12 +613,12 @@ internal static class DragonScene
 		return xml;
 	};
 
-	private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+	internal static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-	private static string F(double x) => Math.Abs(x) < 1E-09 ? "0" : x.ToString("0.#####", Inv);
+	internal static string F(double x) => Math.Abs(x) < 1E-09 ? "0" : x.ToString("0.#####", Inv);
 
 	/// <summary>Swaps a sky model's geometry for <paramref name="g"/> (as BlockClouds.PutModel does, with real normals).</summary>
-	private static (Vector3 Min, Vector3 Max) PutModel(string rpfPath, string model, Geo g, Func<string, string>? edit)
+	internal static (Vector3 Min, Vector3 Max) PutModel(string rpfPath, string model, Geo g, Func<string, string>? edit)
 	{
 		RpfFileEntry entry = BlockClouds.Entry(CloudRpf.Scan(rpfPath), model + ".ydr");
 		var ydr = new YdrFile(entry);
@@ -670,7 +670,7 @@ internal static class DragonScene
 	/// place of everything it placed. Each other map file keeps one entity, switched to a curtain
 	/// end whose picture is now empty (an empty map file is left out of the pack's streaming).
 	/// </summary>
-	private static void Place(string rpfPath, Vector3 at, Vector3 min, Vector3 max)
+	internal static void Place(string rpfPath, Vector3 at, Vector3 min, Vector3 max)
 	{
 		uint glowHash = JenkHash.GenHash(GlowModel), solidHash = JenkHash.GenHash(SolidModel);
 		RpfFile rpf = CloudRpf.Scan(rpfPath);
