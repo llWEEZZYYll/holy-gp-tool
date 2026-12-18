@@ -15,9 +15,9 @@ const gj = {
   name: store.get("genjutsu.name", "holy_genjutsu"),
   o: Object.assign({
     moon: "#ff2a1a", cloth: "#1c0606", band: "#9e0f0f", wood: "#2a1912", vortex: "#5a0606",
-    crosses: 14, tallest: 520, spread: 2000, moonSize: 1600, moonHeight: 4200, moonDistance: 10000, moonAngle: 70,
-    vortexOn: true, crows: 26, seed: 5, allHours: true, nightGlow: 1, x: -300, y: -700, height: 0,
-  }, store.get("genjutsu.o", {})),
+    crosses: 0, tallest: 520, spread: 2000, moonSize: 1600, moonHeight: 4200, moonDistance: 10000, moonAngle: 70,
+    vortexOn: false, crows: 0, seed: 5, allHours: true, nightGlow: 2.5, x: -300, y: -700, height: 0, eye: true,
+  }, store.get("genjutsu.o2", {})),
   busy: "", root: null, raf: 0,
   cell: null, sheet: null,
   mesh: null, meshKey: "", spin: -1.9, tilt: 0.12, zoom: 1, drag: null, dirty: true,
@@ -26,6 +26,8 @@ const gj = {
 const GJ = {
   moon: [0, 0, 256, 256], wood: [256, 0, 64, 256], banner: [320, 0, 96, 256],
   crowOut: [416, 0, 96, 64], crowUp: [416, 64, 96, 64], glow: [416, 128, 64, 64], streak: [416, 192, 96, 64],
+  // Plain colour swatches for the eye moon (built from shapes in GenjutsuScene.cs): black, rim, ring.
+  swatch: (i) => [480 + (i % 2) * 16, 128 + Math.floor(i / 2) * 16, 16, 16],
 };
 
 const gjRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -148,8 +150,8 @@ function gjGlow([X, Y, W], x, o) {
   const c = X + W / 2, cy = Y + W / 2, R = W / 2 - 1;
   const g = x.createRadialGradient(c, cy, 0, c, cy, R);
   g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.36, "rgba(0,0,0,0)");
-  g.addColorStop(0.42, gjCol(o.moon, 1.1, 0.95 * o.nightGlow)); g.addColorStop(0.55, gjCol(o.moon, 0.8, 0.45 * o.nightGlow));
-  g.addColorStop(0.8, gjCol(o.moon, 0.5, 0.12 * o.nightGlow)); g.addColorStop(1, "rgba(0,0,0,0)");
+  g.addColorStop(0.42, gjCol(o.moon, 1.1, 0.95)); g.addColorStop(0.5, gjCol(o.moon, 0.9, 0.6)); g.addColorStop(0.65, gjCol(o.moon, 0.7, 0.25));
+  g.addColorStop(0.85, gjCol(o.moon, 0.5, 0.07)); g.addColorStop(1, "rgba(0,0,0,0)");
   x.fillStyle = g; x.fillRect(X, Y, W, W);
 }
 
@@ -166,12 +168,31 @@ function gjStreak([X, Y, W, H], x, o) {
   }
 }
 
+/** The eye moon's iris: a smooth red blend, hot in the middle, deeper towards the rim, with fine streaks. */
+function gjIris(x, [X, Y, W], o) {
+  const cx = X + W / 2, cy = Y + W / 2, R = W / 2;
+  const g = x.createRadialGradient(cx, cy, 0, cx, cy, R);
+  g.addColorStop(0, gjCol(o.moon, 1.35)); g.addColorStop(0.35, gjCol(o.moon, 1.1)); g.addColorStop(0.7, gjCol(o.moon, 0.85)); g.addColorStop(1, gjCol(o.moon, 0.6));
+  x.fillStyle = g; x.fillRect(X, Y, W, W);
+  // Faint streaks running out from the middle, like the fibres of an iris.
+  const r = gjRand(77);
+  x.save(); x.beginPath(); x.rect(X, Y, W, W); x.clip();
+  for (let i = 0; i < 160; i++) {
+    const a = r() * Math.PI * 2, r0 = R * (0.2 + r() * 0.2), r1 = R * (0.6 + r() * 0.4);
+    x.strokeStyle = r() < 0.5 ? gjCol(o.moon, 1.5, 0.12) : "rgba(60,0,0,0.12)"; x.lineWidth = 1 + r() * 1.5;
+    x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
+  }
+  x.restore();
+}
+
 /** One 512 × 256 picture. */
 function gjCell() {
   const cv = document.createElement("canvas");
   cv.width = 512; cv.height = 256;
   const x = cv.getContext("2d"), o = gj.o;
-  gjMoon(x, GJ.moon, o);
+  if (o.eye) gjIris(x, GJ.moon, o); else gjMoon(x, GJ.moon, o);
+  const sw = (i, col) => { const [sx, sy, sw2, sh] = GJ.swatch(i); x.fillStyle = col; x.fillRect(sx, sy, sw2, sh); };
+  sw(0, "rgba(4,0,0,1)"); sw(1, gjCol(o.moon, 0.45)); sw(2, "rgba(30,0,0,1)");
   gjWood(GJ.wood, x, o);
   gjBanner(GJ.banner, x, o);
   gjCrow(GJ.crowOut, x, false);
@@ -196,7 +217,7 @@ function gjSheet() {
 function gjArgs() {
   const o = gj.o;
   return { x: o.x, y: o.y, height: o.height, crosses: o.crosses, tallest: o.tallest, spread: o.spread, moonSize: o.moonSize, moonHeight: o.moonHeight,
-    moonDistance: o.moonDistance, moonAngle: o.moonAngle, vortex: o.vortexOn, crows: o.crows, seed: o.seed, allHours: o.allHours, glow: o.nightGlow };
+    moonDistance: o.moonDistance, moonAngle: o.moonAngle, vortex: o.vortexOn, crows: o.crows, seed: o.seed, allHours: o.allHours, glow: o.nightGlow, eye: o.eye };
 }
 
 // ---------------------------------------------------------------- the 3D preview
@@ -323,7 +344,7 @@ function gjRender() {
   if (!root) return;
   let timer = 0;
   const changed = (shape) => {
-    store.set("genjutsu.o", gj.o);
+    store.set("genjutsu.o2", gj.o);
     gjSheet();
     if (shape) { clearTimeout(timer); timer = setTimeout(gjLoadMesh, 250); }
   };
@@ -347,7 +368,7 @@ function gjRender() {
   root.replaceChildren(h("div.pk", {},
     h("div.pkhead", {},
       h("h2", { text: "Red moon genjutsu" }),
-      h("p", { text: "A blood-red dream world over Los Santos: a giant cracked red moon with dark cloud swirling round it, tall wooden crosses with torn banners standing round the city, and crows frozen in the sky. Like the towers, it rides on a Northern Lights sky pack you have. Pair it with the red sky below." })),
+      h("p", { text: "A giant glowing red eye moon over Los Santos — a red iris, a black ring with three marks and a pupil, built from clean shapes so it stays sharp however close it looks. Crows, crosses with banners and a cloud swirl are there if you want them. Like the towers, it rides on a Northern Lights sky pack you have. Pair it with the red sky below." })),
     h("div.pkcard", {},
       h("div.pkrow", {},
         h("div.pklabel", {}, h("b", { text: "1. Your Northern Lights RPF" }),
@@ -371,14 +392,15 @@ function gjRender() {
         slider("Moon height", "moonHeight", 500, 7000, 50, m, "How high the moon hangs"),
         slider("Moon distance", "moonDistance", 3000, 15000, 250, km, "How far from the city the moon is"),
         slider("Moon direction", "moonAngle", 0, 359, 1, (v) => v + "°", "0° east, 90° north (towards Vinewood), 180° west, 270° south (towards the sea)"),
+        tick("Eye moon: a black ring with three marks and a pupil (off: a cracked blood moon)", "eye", true),
         tick("Dark cloud swirling round the moon", "vortexOn", true),
-        slider("Crosses", "crosses", 3, 30, 1, String, "How many crosses stand round the city"),
+        slider("Crosses", "crosses", 0, 30, 1, String, "How many crosses with banners stand round the city (0: none)"),
         slider("Tallest cross", "tallest", 100, 1200, 10, m),
         slider("Cross distance", "spread", 500, 3800, 50, km, "How far out from the middle they stand"),
         slider("Crows", "crows", 0, 80, 1, String),
         slider("Layout", "seed", 1, 50, 1, (v) => "#" + v, "A different set of crosses and crows"),
         slider("Ground level", "height", -100, 300, 10, m, "Raise this if the crosses' feet show above the ground"),
-        slider("Night glow", "nightGlow", 0.2, 3, 0.1, (v) => Math.round(v * 100) + "%", "How brightly it all shows at night", false),
+        slider("Moon brightness", "nightGlow", 0.5, 5, 0.1, (v) => Math.round(v * 100) + "%", "How brightly the moon shines", false),
         tick("Show all day and night", "allHours", false))),
     h("div.pkcard", {},
       h("div.pkrow", {},

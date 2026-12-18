@@ -29,9 +29,9 @@ internal static class GenjutsuScene
 {
 	public record Options(
 		double X = -300.0, double Y = -700.0, double Height = 0.0,
-		int Crosses = 14, double Tallest = 520.0, double Spread = 2000.0,
+		int Crosses = 0, double Tallest = 520.0, double Spread = 2000.0,
 		double MoonSize = 1600.0, double MoonHeight = 4200.0, double MoonDistance = 10000.0, double MoonAngle = 70.0,
-		bool Vortex = true, int Crows = 26, int Seed = 5, bool AllHours = true, double Glow = 1.0);
+		bool Vortex = false, int Crows = 0, int Seed = 5, bool AllHours = true, double Glow = 2.5, bool Eye = true);
 
 	private static readonly RectangleF Moon = new(0, 0, 256, 256);
 	private static readonly RectangleF Wood = new(256, 0, 64, 256);
@@ -40,6 +40,14 @@ internal static class GenjutsuScene
 	private static readonly RectangleF CrowUp = new(416, 64, 96, 64);
 	private static readonly RectangleF Glow = new(416, 128, 64, 64);
 	private static readonly RectangleF Streak = new(416, 192, 96, 64);
+	// For the eye moon (built from shapes, so its edges stay sharp however big it is):
+	// the iris colour (a smooth radial blend; the moon picture's place) and plain colour swatches.
+	private static readonly RectangleF Iris = Moon;
+	private static RectangleF Swatch(int i) => new(480 + i % 2 * 16, 128 + i / 2 * 16, 16, 16);
+	private const int SBlack = 0, SRim = 1, SRing = 2;
+	/// <summary>A tiny square in the middle of a swatch: the face takes that one colour.</summary>
+	private static (double, double)[] Flat(RectangleF r)
+		=> new[] { (r.X + 6.0, r.Y + 10.0), (r.X + 10.0, r.Y + 10.0), (r.X + 10.0, r.Y + 6.0), (r.X + 6.0, r.Y + 6.0) };
 
 	/// <summary>Picture corners for a face: (u, v) pixels for its four corners in Quad's order.</summary>
 	private static (double, double)[] Px(RectangleF r, double u0, double v0, double u1, double v1)
@@ -50,7 +58,7 @@ internal static class GenjutsuScene
 	public static List<Cross> Crosses(Options o)
 	{
 		var rnd = new Random(o.Seed * 7121 + 11);
-		int n = Math.Clamp(o.Crosses, 3, 30);
+		int n = Math.Clamp(o.Crosses, 0, 30);
 		float tall = (float)Math.Clamp(o.Tallest, 60.0, 1500.0), spread = (float)Math.Clamp(o.Spread, 400.0, 4000.0);
 		var list = new List<Cross>();
 		for (int i = 0; i < n; i++)
@@ -157,6 +165,83 @@ internal static class GenjutsuScene
 		return new Vector3((float)Math.Cos(a) * d, (float)Math.Sin(a) * d, (float)Math.Clamp(o.MoonHeight, 300.0, 9000.0));
 	}
 
+	/// <summary>
+	/// The eye moon, built from flat shapes in the moon's plane (each layer a few metres nearer the
+	/// city than the one under it): a red iris, a dark rim, a thin dark ring with three comma-shaped
+	/// marks on it, and a black pupil. Shapes, not a picture, so the edges stay clean.
+	/// </summary>
+	private static void BuildEye(Geo g, Vector3 m, Vector3 n, Vector3 right, Vector3 up, float R)
+	{
+		const int seg = 120;
+		int layer = 0;
+		Vector3 At(float x, float y, int l) => m + right * x + up * y + n * (R * 0.004f * l);
+		(double, double) IrisUv(float x, float y) => (Iris.X + Iris.Width / 2 + x / R * (Iris.Width / 2 - 2), Iris.Y + Iris.Height / 2 - y / R * (Iris.Height / 2 - 2));
+		void Tri(int l, (float X, float Y) a, (float X, float Y) b, (float X, float Y) c, (double, double)[]? flat)
+		{
+			var uv = flat ?? new[] { IrisUv(a.X, a.Y), IrisUv(b.X, b.Y), IrisUv(c.X, c.Y), IrisUv(c.X, c.Y) };
+			if (flat != null) uv = new[] { flat[0], flat[1], flat[2], flat[2] };
+			Quad(g, At(a.X, a.Y, l), At(b.X, b.Y, l), At(c.X, c.Y, l), At(c.X, c.Y, l), uv, true);
+		}
+		(float, float) Pol(float r, float a) => (MathF.Cos(a) * r, MathF.Sin(a) * r);
+		void Disc2((float X, float Y) c, float r, int l, (double, double)[]? flat)
+		{
+			for (int i = 0; i < seg; i++)
+			{
+				float a0 = i * MathF.PI * 2 / seg, a1 = (i + 1) * MathF.PI * 2 / seg;
+				var p0 = Pol(r, a0); var p1 = Pol(r, a1);
+				Tri(l, c, (c.X + p0.Item1, c.Y + p0.Item2), (c.X + p1.Item1, c.Y + p1.Item2), flat);
+			}
+		}
+		void Ring(float r0, float r1, int l, (double, double)[] flat)
+		{
+			for (int i = 0; i < seg; i++)
+			{
+				float a0 = i * MathF.PI * 2 / seg, a1 = (i + 1) * MathF.PI * 2 / seg;
+				var i0 = Pol(r0, a0); var i1 = Pol(r0, a1); var o0 = Pol(r1, a0); var o1 = Pol(r1, a1);
+				Quad(g, At(i0.Item1, i0.Item2, l), At(i1.Item1, i1.Item2, l), At(o1.Item1, o1.Item2, l), At(o0.Item1, o0.Item2, l), flat, true);
+			}
+		}
+		var black = Flat(Swatch(SBlack));
+		// The iris: a smooth red blend.
+		Disc2((0, 0), R, layer++, null);
+		// The rim: a deeper red band and a thin black edge.
+		Ring(R * 0.9f, R, layer++, Flat(Swatch(SRim)));
+		Ring(R * 0.975f, R * 1.005f, layer++, black);
+		// The ring the marks sit on.
+		float track = R * 0.6f;
+		Ring(track - R * 0.012f, track + R * 0.012f, layer++, Flat(Swatch(SRing)));
+		// Three comma-shaped marks: a round head on the ring and a tail sweeping round behind it.
+		float head = R * 0.125f;
+		for (int k = 0; k < 3; k++)
+		{
+			float a = MathF.PI / 2 + k * MathF.PI * 2 / 3;
+			var hc = Pol(track, a);
+			Disc2(hc, head, layer, black);
+			const int steps = 22;
+			(float X, float Y)? pl = null, pr = null;
+			for (int i = 0; i <= steps; i++)
+			{
+				float t = i / (float)steps;
+				float ang = a + t * 1.1f;                                   // round the ring, behind the head
+				// It leaves the head at the head's full width and narrows to a point on the outside of
+				// the ring: the outer edge eases in a little, the inner edge sweeps up to meet it.
+				float rOut = track + head * (1f - 0.2f * t * t);
+				float rIn = track - head + head * 1.8f * MathF.Pow(t, 0.65f);
+				var o = Pol(rOut, ang); var n2 = Pol(rIn, ang);
+				(float X, float Y) l = (o.Item1, o.Item2);
+				(float X, float Y) r = (n2.Item1, n2.Item2);
+				if (pl != null)
+				{
+					Quad(g, At(pr!.Value.X, pr.Value.Y, layer), At(r.X, r.Y, layer), At(l.X, l.Y, layer), At(pl.Value.X, pl.Value.Y, layer), black, true);
+				}
+				pl = l; pr = r;
+			}
+		}
+		layer++;
+		// The pupil.
+		Disc2((0, 0), R * 0.17f, layer++, black);
+	}
+
 	private static void BuildMoon(Geo solid, Geo glow, Options o)
 	{
 		Vector3 m = MoonAt(o);
@@ -183,7 +268,14 @@ internal static class GenjutsuScene
 				}
 			}
 		}
-		Disc(solid, m, R, Px(Moon, 0, 0, 1, 1));
+		if (o.Eye)
+		{
+			BuildEye(solid, m, n, right, up, R);
+		}
+		else
+		{
+			Disc(solid, m, R, Px(Moon, 0, 0, 1, 1));
+		}
 		// The red glow round it.
 		Disc(glow, m + n * (R * 0.02f), R * 2.4f, Px(Glow, 0.02, 0.02, 0.98, 0.98));
 	}
@@ -243,7 +335,7 @@ internal static class GenjutsuScene
 			{
 				ok = true,
 				rpf = dest,
-				crosses = Math.Clamp(o.Crosses, 3, 30),
+				crosses = Math.Clamp(o.Crosses, 0, 30),
 				crows = Math.Clamp(o.Crows, 0, 80),
 				triangles = (solid.Index.Count + glow.Index.Count) / 3,
 				allHours = o.AllHours
@@ -269,7 +361,7 @@ internal static class GenjutsuScene
 		var d = new Options();
 		return new Options(D("x", d.X), D("y", d.Y), D("height", d.Height), (int)D("crosses", d.Crosses), D("tallest", d.Tallest), D("spread", d.Spread),
 			D("moonSize", d.MoonSize), D("moonHeight", d.MoonHeight), D("moonDistance", d.MoonDistance), D("moonAngle", d.MoonAngle),
-			a["vortex"]?.GetValue<bool>() ?? d.Vortex, (int)D("crows", d.Crows), (int)D("seed", d.Seed), a["allHours"]?.GetValue<bool>() ?? d.AllHours, D("glow", d.Glow));
+			a["vortex"]?.GetValue<bool>() ?? d.Vortex, (int)D("crows", d.Crows), (int)D("seed", d.Seed), a["allHours"]?.GetValue<bool>() ?? d.AllHours, D("glow", d.Glow), a["eye"]?.GetValue<bool>() ?? d.Eye);
 		double D(string k, double def) => a[k]?.GetValue<double>() ?? def;
 	}
 }
